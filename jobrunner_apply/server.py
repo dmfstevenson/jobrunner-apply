@@ -416,7 +416,7 @@ def main():
     args = parser.parse_args()
     link = already_running()
     if link:
-        print("jobrunner-apply is already running. Opening it again.\n%s" % link)
+        print("jobrunner-apply is already running. Opening it again.\n%s" % link, flush=True)
         return None if args.no_browser else webbrowser.open(link)
     app, server = start(args.port)
     note = store.folder() / "running.json"
@@ -424,7 +424,7 @@ def main():
     note.touch(mode=0o600)
     note.write_text(json.dumps({"port": app.port, "again": app.again}), encoding="utf-8")
     url = app.link()
-    print("jobrunner-apply is running. If it doesn't open by itself, copy this into your browser. It works once:\n%s\n\nLeave this window open while you use it. Press Ctrl+C to stop." % url)
+    print("jobrunner-apply is running. If it doesn't open by itself, copy this into your browser. It works once:\n%s\n\nLeave this window open while you use it. Press Ctrl+C to stop." % url, flush=True)
     if not args.no_browser:
         webbrowser.open(url)
     try:
