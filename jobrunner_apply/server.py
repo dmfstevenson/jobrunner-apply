@@ -24,11 +24,13 @@ BIGGEST = 12_000_000
 class App:
     def __init__(self, headless=False):
         self.token, self.window, self.port = secrets.token_urlsafe(24), Window(headless), 0
+        self.job, self.open, self.offers = {}, [], {"letter": None, "answers": {}, "job": None}
 
     # Each method here is something the page can ask for.
 
     def get(self, _):
-        return {"profile": store.load(), "common": answers.COMMON, "countries": list(answers.COUNTRIES), "folder": str(store.folder()), "key": store.key()}
+        return {"profile": store.load(), "common": answers.COMMON, "countries": list(answers.COUNTRIES), "folder": str(store.folder()), "key": store.key(),
+                "assistant": {"command": sys.executable, "args": [str(WEB.parent.parent / "assistant.py")]}}
 
     def import_resume(self, ask):
         text = ask.get("text") or importer.read_file(ask["name"], base64.b64decode(ask["file"]))
@@ -66,7 +68,7 @@ class App:
     def save(self, ask):
         """Save only the parts the page is allowed to change."""
         profile = store.load()
-        for key in ("contact", "summary", "jobs", "skills", "education", "common", "work_countries", "wants", "confirmed", "remembered", "sites", "tracker"):
+        for key in ("contact", "summary", "jobs", "skills", "education", "common", "work_countries", "wants", "confirmed", "remembered", "sites", "tracker", "helper"):
             if key in ask and type(ask[key]) is type(profile[key]):
                 profile[key] = {**profile[key], **ask[key]} if isinstance(ask[key], dict) else ask[key]
         store.save(profile)
@@ -79,6 +81,7 @@ class App:
         return {"files": documents.make_resume(profile, self.window)}
 
     def read_ad(self, ask):
+        self.job = {k: str(ask.get(k, "")) for k in ("company", "role", "ad", "url")}
         return check.read_ad(ask["ad"], store.load())
 
     def draft_letter(self, ask):
@@ -118,7 +121,59 @@ class App:
             raise Problem("Check your details first. We only use lines you've said are right.")
         base = store.files()
         paths = [str(base / pathlib.Path(ask[k]).name) if ask.get(k) and (base / pathlib.Path(ask[k]).name).exists() else None for k in ("resume", "letter")]
-        return self.window.fill(*paths)
+        found = self.window.fill(*paths)
+        self.open = [{"question": r["label"], "choices": r["options"]} for r in found["rows"] if r["state"] in ("blank", "problem") and r["kind"] != "file" and answers.can_remember(r["label"]) and r["label"]]
+        return found
+
+    def agent_offers(self, _):
+        """What the person's AI assistant has suggested. The page asks for this; nothing is used until they say so."""
+        return {"offers": self.offers}
+
+    def clear_offer(self, ask):
+        self.offers[ask["what"]] = {} if ask["what"] == "answers" else None
+        return {}
+
+    def agent(self, ask):
+        """Everything an AI assistant can do. It never sees contact details, and it can't confirm, change or send anything."""
+        profile, name, data = store.load(), ask.get("tool"), ask.get("data") or {}
+        if not profile["helper"]:
+            raise Problem("The person hasn't switched on help from an assistant. They can do it in the app: Apply, then Your files, then Get help from an AI assistant.")
+        if not profile["confirmed"]:
+            raise Problem("The person hasn't finished checking their details in the app yet.")
+        if name == "look_at_application":
+            return {"job": self.job or "No job yet. The person can paste one into the app, or you can use set_job.", "facts": store.facts(profile), "open_questions": self.open,
+                    "looking_for": {k: profile["wants"][k] for k in ("titles", "places", "avoid")}}
+        if name == "set_job":
+            self.job = {k: str(data.get(k, ""))[:40000] for k in ("company", "role", "ad", "url")}
+            self.offers["job"] = self.job
+            return "The job is in the app now. Ask the person to look at it."
+        if name == "check_letter":
+            return check.check_letter(str(data["text"]), profile, self.job.get("ad", ""))
+        if name == "suggest_letter":
+            found = check.check_letter(str(data["text"]), profile, self.job.get("ad", ""))
+            if found["problems"]:
+                raise Problem("Not passed on. Fix these first: " + " ".join(found["problems"]))
+            self.offers["letter"] = str(data["text"])[:20000]
+            return {"passed_on": True, "worth_fixing": found["notes"]}
+        if name == "suggest_answer":
+            question, value = str(data["question"]), str(data["answer"])[:5000]
+            if not answers.can_remember(question) or answers.answer(question, profile)["yours"]:
+                raise Problem("That question is for the person to answer themselves.")
+            if answers.norm(question) not in [answers.norm(q["question"]) for q in self.open]:
+                raise Problem("That isn't one of the open questions. Use look_at_application to see them.")
+            found = check.check_letter(value, profile)["problems"]
+            if found:
+                raise Problem("Not passed on. " + " ".join(found))
+            self.offers["answers"][answers.norm(question)] = {"answer": value, "because": str(data.get("because", ""))[:500]}
+            return "Passed on. The person will see it in the app and decide."
+        if name == "open_form":
+            result = self.open_form({"url": str(data["url"])})
+            return "%s has rules against tools like this one. The person has to do that form by hand." % result["off_limits"] if "off_limits" in result else result
+        if name == "fill_form":
+            resume = documents.safe(profile["contact"]["name"]) + "_Resume.pdf"
+            rows = self.fill({"resume": resume})["rows"]
+            return {"filled": sum(r["state"] in ("filled", "already") for r in rows), "left_for_the_person": [r["label"] for r in rows if r["state"] == "yours"], "open_questions": self.open}
+        raise Problem("There is no tool called %s." % name)
 
     def answer(self, ask):
         value = str(ask["value"]).strip()
@@ -218,7 +273,7 @@ class App:
 
 
 ACTIONS = ("get", "import_resume", "use_sample", "save", "resume", "read_ad", "draft_letter", "check_letter", "letter", "file",
-           "open_form", "fill", "answer", "read_form", "record", "applied_before", "spreadsheet", "backup", "restore", "set_status", "delete_everything")
+           "open_form", "fill", "answer", "read_form", "record", "applied_before", "agent_offers", "clear_offer", "spreadsheet", "backup", "restore", "set_status", "delete_everything")
 
 
 def handler(app):
@@ -253,7 +308,7 @@ def handler(app):
         def do_POST(self):
             action, size = self.path.removeprefix("/do/"), int(self.headers.get("Content-Length") or 0)
             allowed = action in ACTIONS and secrets.compare_digest(self.headers.get("X-Token", ""), app.token)
-            allowed = allowed or action == "button" and secrets.compare_digest(self.headers.get("X-Key", ""), store.key())
+            allowed = allowed or action in ("button", "agent") and secrets.compare_digest(self.headers.get("X-Key", ""), store.key())
             if not self.local() or not allowed or size > BIGGEST:
                 return self.reply(403, b'{"error": "That request was refused. Reload the page and try again."}')
             try:
@@ -286,6 +341,7 @@ def main():
     parser.add_argument("--no-browser", action="store_true", help="don't open the page for me")
     args = parser.parse_args()
     app, server = start(args.port)
+    (store.folder() / "running.json").write_text(json.dumps({"port": app.port}), encoding="utf-8")
     url = "http://127.0.0.1:%d/" % app.port
     print("jobrunner-apply is running at %s\nLeave this window open while you use it. Press Ctrl+C to stop." % url)
     if not args.no_browser:

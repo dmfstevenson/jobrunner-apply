@@ -99,10 +99,10 @@ const SCREENS = {
         h('button', { className: 'link', onclick: () => { job.points.splice(job.points.indexOf(point), 1); row.remove(); tally(); store(); } }, 'Remove'));
       return row;
     };
-    const c = (label, key) => { const f = field(label, p.contact, key, { save: store }); f.addEventListener('focusin', () => light(p.contact[key] || '')); return f; };
+    const c = (label, key, eg) => { const f = field(label, p.contact, key, { save: store, eg }); f.addEventListener('focusin', () => light(p.contact[key] || '')); return f; };
     const jobs = h('div'), draw = () => put(jobs, ...p.jobs.map(job => { const rows = h('div', {}, job.points.map(x => fact(job, x)));
-      const j = (label, key) => { const f = field(label, job, key, { save: store }); f.addEventListener('focusin', () => light(job[key] || '')); return f; };
-      return h('div', { className: 'job' }, h('div', { className: 'grid' }, j('Job title', 'title'), j('Company', 'company'), j('Dates', 'dates')), rows,
+      const j = (label, key, eg) => { const f = field(label, job, key, { save: store, eg }); f.addEventListener('focusin', () => light(job[key] || '')); return f; };
+      return h('div', { className: 'job' }, h('div', { className: 'grid' }, j('Job title', 'title', 'Storeperson'), j('Company', 'company', 'Pine & Bolt Hardware'), j('Dates', 'dates', 'Feb 2020 - Mar 2022')), rows,
         h('div', { className: 'row' }, h('button', { className: 'link', onclick: () => { job.points.forEach(x => { x.ok = true; }); draw(); store(); } }, 'All of these are right'),
           h('button', { className: 'link', onclick: () => { const x = { text: '', ok: true }; job.points.push(x); rows.append(fact(job, x)); rows.lastChild.querySelector('textarea').focus(); tally(); } }, 'Add a line'),
           h('button', { className: 'link', onclick: () => { p.jobs.splice(p.jobs.indexOf(job), 1); draw(); store(); } }, 'Remove this job'))); }), tally());
@@ -111,10 +111,10 @@ const SCREENS = {
     return [h('h1', {}, 'Is this right?'), h('p', { className: 'lead' }, 'Fix anything that\u2019s wrong and tick each work line that\u2019s true. We only use what you tick.'),
       h('div', { className: 'split' },
         h('section', { className: 'sheet paper', 'aria-label': 'Your resume as we read it', tabIndex: 0 }, lines),
-        h('div', { className: 'sheet' }, h('h3', {}, 'You'), h('div', { className: 'grid', style: 'margin-top:12px' }, c('Full name', 'name'), c('Email', 'email'), c('Phone', 'phone'), c('Street address', 'address'), c('City or suburb', 'city'), c('State or region', 'state'), c('Postcode', 'postcode'), c('Country', 'country'), c('LinkedIn', 'linkedin'), c('Website', 'website')),
-          field('A few lines about you', p, 'summary', { big: true, save: store }),
-          h('h2', {}, 'Your work'), count, jobs, h('button', { className: 'btn', style: 'margin-top:16px', onclick: () => { p.jobs.push({ title: '', company: '', dates: '', points: [] }); draw(); } }, 'Add a job'),
-          h('h2', {}, 'Skills, training and licences'), field('Skills, one on each line', lists, 'skills', { big: true, save: keep('skills') }), field('Education, licences and tickets, one on each line', lists, 'education', { big: true, save: keep('education') }))),
+        h('div', { className: 'sheet' }, h('h3', {}, 'You'), h('div', { className: 'grid', style: 'margin-top:12px' }, c('Full name', 'name', 'Robin Hale'), c('Email', 'email', 'robin@example.com'), c('Phone', 'phone', '+61 491 570 006'), c('Street address', 'address', '12 Example Street'), c('City or suburb', 'city', 'Ballarat'), c('State or region', 'state', 'Victoria'), c('Postcode', 'postcode', '3350'), c('Country', 'country', 'Australia'), c('LinkedIn', 'linkedin', 'linkedin.com/in/your-name'), c('Website', 'website', 'leave blank if you don\u2019t have one')),
+          field('A few lines about you', p, 'summary', { big: true, save: store, hint: 'Two or three sentences: what you do, how long you\u2019ve done it, and what you\u2019re good at.', eg: 'Warehouse team member with six years in food distribution. I\u2019m quick with scanners and I like training new people.' }),
+          h('h2', {}, 'Your work'), count, h('details', { style: 'margin:0 0 6px' }, h('summary', {}, 'What makes a good line?'), h('p', { style: 'margin-top:8px' }, 'Say what you did, then what came of it. Add a number if you know it and could explain it in an interview.'), h('p', { className: 'small' }, 'Weak: Responsible for stock'), h('p', { className: 'small' }, 'Better: Ran the monthly stock count and cut missing stock by half')), jobs, h('button', { className: 'btn', style: 'margin-top:16px', onclick: () => { p.jobs.push({ title: '', company: '', dates: '', points: [] }); draw(); } }, 'Add a job'),
+          h('h2', {}, 'Skills, training and licences'), field('Skills, one on each line', lists, 'skills', { big: true, hint: 'Use the words you see in job ads, as long as they\u2019re true for you.', save: keep('skills') }), field('Education, licences and tickets, one on each line', lists, 'education', { big: true, save: keep('education') }))),
       h('div', { className: 'row end' }, h('button', { className: 'btn main', onclick: busy('Saving\u2026', async () => { if (!p.contact.name || !p.contact.email) throw new Error('Add your name and email first.');
         p.jobs.forEach(j => { j.points = j.points.filter(x => x.text.trim()); }); await ask('save', { contact: p.contact, summary: p.summary, jobs: p.jobs, skills: p.skills, education: p.education, confirmed: true }); go('questions'); }) }, 'Everything I ticked is true'))];
   },
@@ -172,13 +172,14 @@ const SCREENS = {
       h('div', { className: 'row' }, h('button', { className: 'btn', onclick: busy('Checking\u2026', runCheck) }, 'Check it'), h('button', { className: 'btn main', onclick: busy('Making the files\u2026', async () => { await runCheck(); const r = await ask('letter', j); j.letter = r.files[0]; put(made, ...files(r.files)); say('Your letter is ready.'); }) }, 'Make the letter'), made)); letterBox.querySelector('textarea').style.minHeight = '320px'; };
     const made = h('span', { className: 'row' }), resumeFiles = h('span', { className: 'row' });
     showAd(); letter();
-    return [h('h1', {}, 'Apply for a job'), h('p', { className: 'lead' }, 'Paste the ad, see how you line up, then fill in the form.'),
-      h('div', { className: 'sheet' }, h('h3', {}, '1. The job'), h('div', { className: 'grid', style: 'margin-top:12px' }, field('Company', j, 'company'), field('Job title', j, 'role'), field('Where did you find it?', j, 'found', { eg: 'SEEK, a friend' })), field('Paste the job ad here', j, 'ad', { big: true }),
-        h('button', { className: 'btn main', onclick: busy('Reading\u2026', async () => { if (j.ad.trim().split(/\s+/).length < 15) throw new Error('Paste the whole ad first.'); S.found = await ask('read_ad', { ad: j.ad }); showAd(); }) }, 'Read the ad'), out),
+    const offers = h('div', { id: 'offers' }); showOffers(offers);
+    return [h('h1', {}, 'Apply for a job'), h('p', { className: 'lead' }, 'Paste the ad, see how you line up, then fill in the form.'), offers,
+      h('div', { className: 'sheet' }, h('h3', {}, '1. The job'), h('div', { className: 'grid', style: 'margin-top:12px' }, field('Company', j, 'company'), field('Job title', j, 'role'), field('Where did you find it?', j, 'found', { eg: 'SEEK, a friend' })), field('Paste the job ad here', j, 'ad', { big: true, hint: 'Open the ad, select all of it, copy it, and paste it here.' }),
+        h('button', { className: 'btn main', onclick: busy('Reading\u2026', async () => { if (j.ad.trim().split(/\s+/).length < 15) throw new Error('Paste the whole ad first.'); S.found = await ask('read_ad', { ad: j.ad, company: j.company, role: j.role, url: j.url }); showAd(); }) }, 'Read the ad'), out),
       h('div', { className: 'sheet', style: 'margin-top:22px' }, h('h3', {}, '2. Your resume and letter'), h('p', { className: 'small', style: 'margin-top:6px' }, 'The letter is optional. We set it out; the reason you want the job has to come from you.'),
         h('div', { className: 'row', style: 'margin-bottom:18px' }, h('button', { className: 'btn', onclick: busy('Making your resume\u2026', async () => { const r = await ask('resume'); j.resume = r.files[0]; put(resumeFiles, ...files(r.files)); }) }, 'Make my resume'), resumeFiles),
-        field('Who is it to?', j, 'person', { hint: 'Leave this blank if the ad doesn\u2019t give a name.' }), field('Why do you want this job?', j, 'why', { big: true, hint: 'Write it the way you\u2019d say it to a friend.' }),
-        h('button', { className: 'btn', onclick: busy('Setting it out\u2026', async () => { j.text = (await ask('draft_letter', j)).text; letter(); }) }, 'Set out my letter'), letterBox),
+        field('Who is it to?', j, 'person', { hint: 'Leave this blank if the ad doesn\u2019t give a name.' }), field('Why do you want this job?', j, 'why', { big: true, hint: 'One or two sentences, the way you\u2019d say it to a friend. What do you know about them? What part of the job do you like?', eg: 'I shop at your Ballarat store and the staff always know where things are. I\u2019d like to work somewhere that runs like that.' }),
+        h('button', { className: 'btn', onclick: busy('Setting it out\u2026', async () => { j.text = (await ask('draft_letter', j)).text; letter(); }) }, 'Set out my letter'), letterBox, chatHelp()),
       h('div', { className: 'sheet', style: 'margin-top:22px' }, h('h3', {}, '3. The form'), formPanel(false)),
       history(), settings()];
   },
@@ -209,8 +210,9 @@ function formPanel(practice) {
     const li = h('li', { className: 'answer' }, h('div', {}, r.label || 'A field with no label', r.required ? h('span', { className: 'small' }, ' (must be answered)') : null), h('span', { className: 'tag ' + r.state }, WORDS[r.state]),
       r.value ? h('q', { className: 'wide' }, r.value) : null, h('div', { className: 'small wide' }, r.why));
     if (['blank', 'problem'].includes(r.state) && r.kind !== 'file' && r.label) {
-      const a = { value: '' }, keep = h('input', { type: 'checkbox' });
-      const input = ['select', 'radio'].includes(r.kind) && r.options.length ? h('select', { 'aria-label': 'Your answer', onchange: e => { a.value = e.target.value; } }, h('option', { value: '' }, 'Pick one'), r.options.map(o => h('option', { value: o }, o))) : h('input', { type: 'text', 'aria-label': 'Your answer', oninput: e => { a.value = e.target.value; } });
+      const hint = !practice && S.offers && S.offers.answers[r.asked], a = { value: hint ? hint.answer : '' }, keep = h('input', { type: 'checkbox' });
+      const input = ['select', 'radio'].includes(r.kind) && r.options.length ? h('select', { 'aria-label': 'Your answer', onchange: e => { a.value = e.target.value; } }, h('option', { value: '' }, 'Pick one'), r.options.map(o => h('option', { value: o, selected: o === a.value }, o))) : h('input', { type: 'text', value: a.value, 'aria-label': 'Your answer', oninput: e => { a.value = e.target.value; } });
+      if (hint) li.append(h('div', { className: 'small wide' }, 'Your assistant suggested this. Its reason: ' + (hint.because || 'none given')));
       li.append(h('div', { className: 'row wide' }, h('span', { style: 'flex:1 1 220px' }, input), h('button', { className: 'btn', onclick: busy('Filling\u2026', async () => { await ask('answer', { key: r.key, value: a.value, remember: keep.checked }); r.state = 'filled'; r.value = a.value; r.why = 'You typed this just now'; show(); }) }, 'Put it in'), r.remember ? h('label', { className: 'row small' }, keep, 'Use this every time') : null));
     }
     return li;
@@ -240,6 +242,40 @@ function tracker() {
     p.tracker && last ? h('button', { className: 'btn', onclick: async () => { await navigator.clipboard.writeText([last.date, last.company, last.role, last.status, last.found, last.url].map(t => String(t || '').replace(/\s+/g, ' ').replace(/^[=+@-]/, "'$&")).join('\t')); say('Copied. Click an empty row in your tracker and paste.'); } }, 'Copy my latest one as a row') : null,
     h('details', { style: 'margin:0' }, h('summary', {}, p.tracker ? 'Change my tracker link' : 'I keep my own tracker'), h('div', { style: 'margin-top:8px' }, field('Link to your spreadsheet', box, 'url', { eg: 'https://docs.google.com/spreadsheets/...', hint: 'We only keep the link, so you can open it from here. We can\u2019t see or change what\u2019s in it.' }), h('button', { className: 'btn', onclick: busy('Saving\u2026', async () => { if (box.url && !/^https?:\/\//.test(box.url)) throw new Error('The link should start with https://'); await ask('save', { tracker: box.url }); go('jobs'); }) }, 'Save the link'))));
 }
+// ---- help from an AI assistant. Off until the person turns it on, and nothing it suggests is used until they say so.
+function chatHelp() {
+  const j = S.job, p = S.profile, facts = () => p.jobs.flatMap(x => x.points.filter(y => y.ok).map(y => `- ${y.text} (${[x.title, x.company].filter(Boolean).join(', ')})`)).concat(p.skills.map(x => '- ' + x), p.education.map(x => '- ' + x)).join('\n');
+  const rules = 'Only use the facts below. Don\u2019t add any number, job, skill or qualification that isn\u2019t there. If something is missing, ask me. Use short sentences and plain words, the way I\u2019d say it out loud.';
+  const about = () => `\n\nTHE JOB: ${j.role || '(job title)'}${j.company ? ' at ' + j.company : ''}\n${j.ad || '(paste the job ad here)'}\n\nFACTS ABOUT ME:\n${facts()}`;
+  const prompts = [['Write my letter', () => `Help me write a job application letter, under 250 words. First ask me why I want this job, and wait for my answer. ${rules}${about()}`],
+    ['Answer a question on the form', () => `Help me answer this question on a job form: (paste the question here)\n\n${rules}${about()}`],
+    ['Practise an interview', () => `Give me a practice interview for this job. Ask one question at a time and wait for my answer. Then tell me what was clear, what was vague, and which of my facts I could have used. ${rules}${about()}`],
+    ['Tidy up my work lines', () => `Rewrite each of these lines so it says what I did and what came of it. Keep every number exactly as it is. Where a result is missing, ask me instead of making one up. ${rules}\n\n${facts()}`]];
+  const view = h('div');
+  return h('details', {}, h('summary', {}, 'Get help from ChatGPT, Claude or another chat'), h('p', { style: 'margin-top:8px' }, 'Pick one and we\u2019ll write the message for you. It has the job ad and the lines you ticked in it. Your name, phone, email and address are left out. Whatever you paste goes to the company that runs the chat.'),
+    h('div', { className: 'row' }, prompts.map(([name, make]) => h('button', { className: 'btn', onclick: () => { const box = { text: make() }; put(view, field(name, box, 'text', { big: true, hint: 'Read it and change what you like before you copy it.' }), h('button', { className: 'btn main', onclick: async () => { await navigator.clipboard.writeText(box.text); say('Copied. Paste it into your chat, then bring the answer back here.'); } }, 'Copy this')); } }, name))), view);
+}
+function assistantHelp() {
+  const p = S.profile, a = S.assistant, full = [a.command, ...a.args], quote = x => /[\s"]/.test(x) ? `"${x}"` : x, line = full.map(quote).join(' ');
+  const ways = [['Claude Code', `claude mcp add jobrunner-apply -- ${line}`], ['Codex', `codex mcp add jobrunner-apply -- ${line}`], ['Claude Desktop, LM Studio and most others', JSON.stringify({ mcpServers: { 'jobrunner-apply': a } }, null, 2)], ['OpenCode', JSON.stringify({ mcp: { 'jobrunner-apply': { type: 'local', command: full, enabled: true } } }, null, 2)]];
+  return h('details', {}, h('summary', {}, 'Get help from an AI assistant'), h('p', { style: 'margin-top:8px' }, 'This is optional. An assistant can read the job ad and the lines you ticked, then suggest a letter or an answer. You see each suggestion here and decide. It can\u2019t see your contact details, and it can\u2019t send a form through this app.'),
+    h('p', {}, 'If you use Claude or GPT, the ad and those lines go to that company. With a model that runs on your own computer, they stay here.'),
+    choose('helper', [[false, 'Off'], [true, 'Let my assistant connect']], p.helper, async v => { await save({ helper: v }); go('jobs'); }),
+    p.helper ? [h('p', {}, 'Add it to your assistant once. Then tell it: \u201cHelp me with my job application.\u201d'), h('ul', { className: 'list' }, ways.map(([name, code]) => h('li', { className: 'answer' }, h('div', { style: 'min-width:0' }, h('strong', {}, name), h('pre', { style: 'white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0 0;font-size:14px' }, code)), h('button', { className: 'btn', onclick: async () => { await navigator.clipboard.writeText(code); say('Copied.'); } }, 'Copy'))))] : null);
+}
+let lastOffer = '';
+setInterval(async () => {
+  if (!S.profile || !S.profile.helper || document.hidden || S.step !== 'jobs') return;
+  let offers; try { ({ offers } = await ask('agent_offers')); } catch { return; }
+  const now = JSON.stringify(offers), box = document.getElementById('offers'); if (now === lastOffer || !box) return; lastOffer = now; S.offers = offers; showOffers(box);
+}, 3000);
+function showOffers(box) {
+  const o = S.offers, j = S.job, drop = what => async () => { await ask('clear_offer', { what }); o[what] = what === 'answers' ? {} : null; lastOffer = ''; showOffers(box); };
+  if (!o) return;
+  put(box, o.job ? h('div', { className: 'sheet', style: 'margin-bottom:22px' }, h('h3', {}, 'Your assistant found a job'), h('p', {}, [o.job.role, o.job.company].filter(Boolean).join(', ')), h('div', { className: 'row' }, h('button', { className: 'btn main', onclick: async () => { Object.assign(j, o.job); await drop('job')(); go('jobs'); } }, 'Put it in'), h('button', { className: 'btn', onclick: drop('job') }, 'No thanks'))) : null,
+    o.letter ? h('div', { className: 'sheet', style: 'margin-bottom:22px' }, h('h3', {}, 'Your assistant wrote a letter'), h('p', { style: 'white-space:pre-line' }, o.letter), h('p', { className: 'small' }, 'Every number in it is in your details. The rest is for you to check.'), h('div', { className: 'row' }, h('button', { className: 'btn main', onclick: async () => { j.text = o.letter; await drop('letter')(); go('jobs'); } }, 'Use it and edit it'), h('button', { className: 'btn', onclick: drop('letter') }, 'No thanks'))) : null,
+    Object.keys(o.answers).length ? h('div', { className: 'sheet', style: 'margin-bottom:22px' }, h('h3', {}, 'Your assistant suggested some answers'), h('p', {}, 'They\u2019re waiting beside each question below. Press \u201cPut it in\u201d for the ones that are right.'), h('button', { className: 'btn', onclick: () => go('jobs') }, 'Show them')) : null);
+}
 function history() {
   const a = S.profile.applications; if (!a.length) return tracker();
   const status = async (row, data) => { try { await ask('set_status', { row, status: a[row].status, ...data }); go('jobs'); } catch (e) { say(e.message, true); } };
@@ -256,6 +292,7 @@ function settings() {
   let sure = false; const p = S.profile;
   const pick = h('input', { type: 'file', accept: '.json', hidden: true, onchange: async () => { try { const text = await pick.files[0].text(); await ask('restore', { file: btoa([...new TextEncoder().encode(text)].map(c => String.fromCharCode(c)).join('')) }); say('Your backup is loaded.'); go('jobs'); } catch (e) { say(e.message, true); } pick.value = ''; } });
   return h('details', {}, h('summary', {}, 'Your files'), h('p', { style: 'margin-top:8px' }, 'Everything is in this folder on your computer: ', h('code', {}, S.folder)),
+    assistantHelp(),
     h('details', {}, h('summary', {}, 'Fill in the tab you already have open'), h('p', { style: 'margin-top:8px' }, 'There\u2019s a small browser button you can add to Chrome, Edge or Brave. The \u201cextension\u201d folder has the steps. It will ask for this code once:'), h('div', { className: 'row' }, h('button', { className: 'btn', onclick: async () => { await navigator.clipboard.writeText(`${location.port}:${S.key}`); say('Copied. Paste it into the browser button.'); } }, 'Copy the code'))),
     h('div', { className: 'row', style: 'margin-top:16px' }, h('button', { className: 'btn', onclick: busy('Saving\u2026', async () => { await download((await ask('backup')).files[0]); say('Saved. Keep it somewhere private: it has your details in it.'); }) }, 'Save a backup'), h('button', { className: 'btn', onclick: () => pick.click() }, 'Load a backup'), pick,
       h('button', { className: 'btn risk', onclick: async e => { if (!sure) { sure = true; e.target.textContent = 'Yes, delete it all. This can\u2019t be undone'; return; } try { await ask('delete_everything', { sure: 'delete' }); say('All gone.'); go('resume'); } catch (error) { say(error.message, true); } } }, 'Delete everything')));
@@ -263,4 +300,4 @@ function settings() {
 const speak = document.getElementById('lang');
 async function language(code) { lang = code === 'en' ? {} : await (await fetch(`/lang/${code}.json`)).json(); document.documentElement.lang = code; localStorage.setItem('lang', code); speak.value = code; }
 speak.onchange = async () => { await language(speak.value); go(S.step); };
-ask('get').then(async r => { const was = localStorage.getItem('lang'); if (was === 'es') await language(was); Object.assign(S, { common: r.common, countries: r.countries, folder: r.folder, key: r.key }); go(S.profile.confirmed ? 'jobs' : has() ? 'check' : 'resume'); }).catch(e => say(e.message, true));
+ask('get').then(async r => { const was = localStorage.getItem('lang'); if (was === 'es') await language(was); Object.assign(S, { common: r.common, countries: r.countries, folder: r.folder, key: r.key, assistant: r.assistant }); go(S.profile.confirmed ? 'jobs' : has() ? 'check' : 'resume'); }).catch(e => say(e.message, true));

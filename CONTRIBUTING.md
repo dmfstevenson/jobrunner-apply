@@ -23,6 +23,8 @@ Three rules don't bend:
 
 If you change `jobrunner_apply/fields.js`, run `python tools/make_extension.py` so the browser button matches.
 
+AI assistants working on the code should read [AGENTS.md](AGENTS.md).
+
 Only use made-up people in tests and pictures. Robin Hale is ours.
 
 ## Translate it

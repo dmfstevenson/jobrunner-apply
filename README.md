@@ -2,7 +2,7 @@
 
 Job forms ask for the same things over and over. Set up your details once, let this fill in what it knows, then read it through and press Submit yourself.
 
-It runs on your own computer. There's no account, no subscription and no AI service behind it.
+It runs on your own computer. There's no account and no subscription. You don't need AI to use it, but you can [let an assistant help](docs/AI.md) if you have one.
 
 ![The first screen](docs/images/welcome.png)
 
@@ -44,7 +44,7 @@ After that it keeps a list of where you've applied, reminds you to follow up aft
 
 ## Where your details go
 
-Into one folder on your computer, outside this project. The app shows you where. You can save a backup or delete everything from the same place. Nothing is sent anywhere, except what you put into a form and send yourself.
+Into one folder on your computer, outside this project. The app shows you where. You can save a backup or delete everything from the same place. Nothing is sent anywhere, except what you put into a form and what you choose to share with an AI assistant.
 
 The folder isn't locked with a password, so anyone who can use your computer account can read it.
 
@@ -58,6 +58,10 @@ Other limits right now:
 - It matches your details to a job ad by comparing words. It can miss things, and it can pair things that don't belong together.
 - It knows fourteen countries by name for work rights questions.
 - The Spanish screens are a rough first draft, and part of the app is still in English.
+
+## Help from an AI assistant
+
+If you already use Claude, ChatGPT, Codex, OpenCode or a model on your own computer, it can suggest a letter or an answer from the lines you've ticked. You read each one and decide. It's off until you turn it on. [How to set it up, and prompts you can copy](docs/AI.md).
 
 ## The browser button
 

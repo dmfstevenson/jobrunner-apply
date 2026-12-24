@@ -208,7 +208,7 @@ class Window:
         page = self._current()
         profile, rows, extra = store.load(), self._scan(page), ""
         for row in rows:
-            row["state"], row["why"], row["remember"] = "blank", "", answers.can_remember(row["label"])
+            row["state"], row["why"], row["remember"], row["asked"] = "blank", "", answers.can_remember(row["label"]), answers.norm(row["label"])
             if row["value"]:
                 row["state"], row["why"] = "already", "This was already filled in, so we left it alone."
                 continue

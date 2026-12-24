@@ -33,7 +33,7 @@ def blank():
         "summary": "", "jobs": [], "skills": [], "education": [],
         "common": {}, "work_countries": [], "remembered": [],
         "wants": {"titles": "", "places": "", "remote": "any", "pay": "", "fill_pay": False, "avoid": "", "paper": "A4"},
-        "applications": [], "sites": {}, "tracker": "",
+        "applications": [], "sites": {}, "tracker": "", "helper": False,
     }
 
 
@@ -80,7 +80,7 @@ def delete_everything():
     """Remove only what this program made, never the whole folder a person may have pointed it at."""
     with LOCK:
         base = folder()
-        for name in ("profile.json", "profile.tmp", "button-key.txt"):
+        for name in ("profile.json", "profile.tmp", "button-key.txt", "running.json"):
             (base / name).unlink(missing_ok=True)
         for name in ("files", "browser"):
             shutil.rmtree(base / name, ignore_errors=True)

@@ -4,6 +4,7 @@ import json
 import os
 import pathlib
 import re
+import subprocess
 import sys
 import tempfile
 import threading
@@ -179,6 +180,36 @@ class WholeThing(unittest.TestCase):
             r.add_header("Host", host)
         return json.load(urllib.request.urlopen(r))
 
+    def assistant(self):
+        """Talk to the app the way an AI assistant does, through assistant.py."""
+        (store.folder() / "running.json").write_text(json.dumps({"port": self.app.port}))
+
+        def call(name, **data):
+            lines = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}, {"jsonrpc": "2.0", "method": "notifications/initialized"},
+                     {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": name, "arguments": data}}]
+            done = subprocess.run([sys.executable, str(ROOT / "assistant.py")], input="\n".join(map(json.dumps, lines)), capture_output=True, text=True, timeout=60)
+            result = json.loads(done.stdout.strip().split("\n")[1])["result"]
+            return result["content"][0]["text"], result["isError"]
+        self.assertTrue(call("look_at_application")[1], "off until the person turns it on")
+        self.post("save", {"helper": True})
+        self.post("read_ad", {"ad": "Storeperson wanted for a busy hardware store in Ballarat", "company": "Corella", "role": "Storeperson"})
+        self.app.open = [{"question": "Favourite tool", "choices": []}]
+        seen, wrong = call("look_at_application")
+        self.assertFalse(wrong)
+        self.assertIn("Corella", seen)
+        for private in ("robin.hale@example.com", "0491", "Robin"):
+            self.assertNotIn(private, seen)
+        self.assertTrue(call("suggest_letter", text="I led 900 people.")[1])
+        self.assertFalse(call("suggest_letter", text="I lead a crew of 8.")[1])
+        self.assertTrue(call("suggest_answer", question="Do you have a disability?", answer="No", because="")[1])
+        self.assertFalse(call("suggest_answer", question="Favourite tool", answer="Scanner", because="your skills")[1])
+        self.assertIn("rules against", call("open_form", url="https://www.linkedin.com/jobs/1")[0])
+        for name in ("save", "submit", "answer", "record"):
+            with self.assertRaises(urllib.error.HTTPError):
+                r = urllib.request.Request("http://127.0.0.1:%d/do/agent" % self.app.port, json.dumps({"tool": name}).encode(), {"X-Key": store.key()})
+                urllib.request.urlopen(r)
+        self.assertEqual(self.post("agent_offers")["offers"]["answers"]["favourite tool"]["answer"], "Scanner")
+
     def test_other_websites_are_refused(self):
         for bad in ({"token": "wrong"}, {"host": "evil.example"}):
             with self.assertRaises(urllib.error.HTTPError) as e:
@@ -214,6 +245,7 @@ class WholeThing(unittest.TestCase):
         self.assertIsNone(self.app.window.do(lambda: self.app.window.page.evaluate("document.body.dataset.submitted || null")), "the form was never sent")
         self.post("record", {"company": "Little Creek", "role": "Storeperson", "url": "https://x.example/1", "rows": self.post("read_form")["rows"]})
         self.assertEqual(self.post("applied_before", {"company": "little creek", "role": "Store person"})["before"]["status"], "Sent")
+        self.assistant()
         self.app.window.do(lambda: self.app.window.page.reload())
         with self.assertRaises(urllib.error.HTTPError):
             self.post("button", {"url": "https://x.example", "rows": []}, token="wrong")
