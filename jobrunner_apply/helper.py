@@ -2,7 +2,7 @@
 
 This speaks MCP over standard input and output, which Claude, Codex, OpenCode, LM Studio and others can start by themselves.
 The assistant can read the job ad and the lines the person ticked, and it can suggest a letter or an answer.
-It can't see contact details, tick anything, change the person's details, or send a form. The person decides on every suggestion.
+It isn't given contact details, and it can't tick anything, change the person's details, or send a form. The person decides on every suggestion.
 """
 import json
 import sys
@@ -37,8 +37,8 @@ TOOLS = [
     tool("suggest_letter", "Offer a letter. The person sees it in the app and decides. Refused if it has a number that isn't in their facts.", text=text("The letter, under 350 words, in the person's own plain style")),
     tool("suggest_answer", "Offer an answer to one open question. The person sees it in the app and decides.", question=text("The question, exactly as look_at_application gave it"), answer=text("The answer"),
          because=text("Which of the person's facts it comes from")),
-    tool("open_form", "Open the application form in the app's own browser window. The person signs in if they need to.", url=text("Web address of the form")),
-    tool("fill_form", "Fill in the open page with what the person has already told the app. Never sends it. Returns which questions are left."),
+    tool("open_form", "Ask the person to open an application form. They see the address in the app and decide.", url=text("Web address of the form")),
+    tool("fill_form", "Fill in the page the person has open with what they have already told the app. Their contact details go into that page. Only works on a site they opened. Never presses Submit. Returns which questions are left."),
 ]
 
 
@@ -56,6 +56,7 @@ def ask(name, data):
 
 def answer(message):
     method, given = message.get("method"), message.get("params") or {}
+    given = given if isinstance(given, dict) else {}
     if method == "initialize":
         return {"protocolVersion": given.get("protocolVersion", "2025-06-18"), "capabilities": {"tools": {}}, "serverInfo": {"name": "jobrunner-apply", "version": "0.1.0"}, "instructions": RULES}
     if method == "ping":

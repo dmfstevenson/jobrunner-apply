@@ -48,12 +48,14 @@ Its suggestions show up at the top of the **Apply** page.
 
 | It can | It can't |
 |---|---|
-| Read the job ad and the lines you ticked | See your name, phone, email, address, pay or saved answers |
+| Read the job ad and the lines you ticked | Get your name, phone, email, address, pay or saved answers from the app. We take your name and contact details out of your work lines too |
 | Suggest a letter or an answer | Put a letter or its own answer in the form without you |
-| Open a form and fill in what you've already told the app | Press Submit, sign in or tick a box |
+| Ask you to open a form, and fill it in with what you've already told the app once you have | Press Submit, sign in or tick a box |
 | Read the questions still open on the form | Answer the ones that are yours, like health and work rights |
 
-The app refuses a suggestion if it has a number that isn't in your details. It can't catch a false sentence that has no number in it. You have to read it.
+The app refuses a suggestion if it has a number that isn't in your details. It can't tell whether a number is about the right thing, and it can't catch a false sentence that has no number in it. You have to read it.
+
+Filling in a page hands your details to that page, before anyone presses Submit. That's why only you can open a form. Check the address first.
 
 These limits cover what an assistant does through this app. If you give an assistant other tools, like control of your browser or your files, those tools have their own limits.
 

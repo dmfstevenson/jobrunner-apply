@@ -5,14 +5,18 @@ import re
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 PHONE = re.compile(r"(?<![\w/])\+?\(?\d[\d ().-]{7,17}\d(?![\w/])")
 LINK = re.compile(r"(?:https?://)?(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:/[^\s|,]*)?", re.I)
-MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+"
+MONTH = r"(?:spring|summer|autumn|fall|winter|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+"
 WHEN = r"(?:(?:%s|\d{1,2}/)?(?:19|20)\d\d|%s'?\d\d)" % (MONTH, MONTH)
-DATES = re.compile(r"\(?\b(%s\s*(?:-|\u2013|\u2014|to)\s*(?:%s|present|now|current|today))\)?" % (WHEN, WHEN), re.I)
+DATES = re.compile(r"\(?\b(%s\s*(?:-|\u2013|\u2014|to)\s*(?:%s|\d\d(?=\s*(?:[),|]|$))|present|now|current|today))\)?" % (WHEN, WHEN), re.I)
 ONE_DATE = re.compile(r"(?:^|[,|(]\s*|\s{2,}|\s[-\u2013]\s)(%s)\)?$" % WHEN, re.I)   # "Cook, Red Pan Cafe, 2019"
+PLACE = re.compile(r"[A-Z][\w .'-]+, ?(?:[A-Z]{2,3}|Australia|New Zealand|Canada|Ireland|India|Singapore|Malaysia|Philippines|Germany|France|Netherlands|South Africa|United Kingdom|United States|Victoria|Queensland|New South Wales)(?:,? ?\d{4,5})?")
+# Words that show a line is a job title. People are called Cook and Baker too, so names are checked against the shorter list.
+RANK = r"manager|leader|engineer|assistant|officer|supervisor|coordinator|director|analyst|consultant|administrator|specialist|technician|developer|accountant|representative|associate|operator|storeperson|receptionist"
+ROLE = re.compile(r"\b(?:%s|lead|driver|cook|chef|nurse|teacher|clerk|cleaner|baker|waiter|waitress|barista|picker|packer|labourer|laborer|electrician|plumber|carpenter|designer|intern|trainee|apprentice|cashier|carer|architect|head of)\b" % RANK, re.I)
 BULLET = re.compile(r"^\s*(?:[\u2022\u25cf\u25aa\u00b7\u2023\uf0b7*]|[-\u2013]\s)\s*")
 HEADS = {
     "summary": r"(professional )?summary|profile|about( me)?|objective|career (summary|objective|overview|profile)|personal statement|overview",
-    "jobs": r"(work|professional|employment|career)?\s*(experience|history)|employment|work",
+    "jobs": r"((relevant|recent|other|additional|previous|paid|volunteer|industry|work|professional|employment|career|job) (and |& )?){0,2}(experience|history)|employment|work|positions held",
     "skills": r"(key |core |technical )?(skills|competencies|capabilities|strengths)( (and|&) \w+)?",
     "education": r"education( (and|&) \w+)?|qualifications|training|certifications?|licen[cs]es?( (and|&) \w+)?|tickets",
     "other": r"references|referees|interests|hobbies|languages|volunteer\w*|awards|publications|projects",
@@ -61,7 +65,7 @@ def tidy(text):
             lines.append("")
             continue
         last = lines[-1] if lines else ""
-        wrapped = last and BULLET.match(last) and not BULLET.match(line) and not heading(line) and not DATES.search(line) and line[0].islower()
+        wrapped = last and BULLET.match(last) and not BULLET.match(line) and not heading(line) and not DATES.search(line) and (line[0].islower() or line[0].isdigit() and not last.endswith((".", "!", ";")) and not re.match(r"(?:19|20)\d\d\b", line))
         if wrapped:
             lines[-1] = last + " " + line
         else:
@@ -106,6 +110,10 @@ def parse_linkedin(text):
         elif part == "education":
             out["education"].append(line)
     spots = [i for i, line in enumerate(block) if DATES.match(line)]
+    slug = re.sub(r"\W", "", out["contact"]["linkedin"].split("/in/")[-1]).lower()   # the link usually has the person's name in it
+    out["contact"]["name"] = next((x for x in lines if 2 <= len(x.split()) <= 5 and "/" not in x and slug.startswith(re.sub(r"\W", "", x).lower())), "")
+    if out["contact"]["name"] in out["skills"]:
+        del out["skills"][out["skills"].index(out["contact"]["name"]):]
     group = ""
     for n, spot in enumerate(spots):
         title = block[spot - 1] if spot else ""
@@ -113,7 +121,7 @@ def parse_linkedin(text):
         used = 2
         if long.fullmatch(above) and spot > 2:
             group, used = block[spot - 3], 3
-        elif group and above.endswith((".", "!", ";")):
+        elif group and (above.endswith((".", "!", ";")) or PLACE.fullmatch(above) or re.search(r"\b(?!and\b|the\b|for\b)[a-z]{3,}\b", above)):
             used = 1   # another job at the same company
         else:
             group = above
@@ -132,7 +140,7 @@ def merge(profile, found):
     for key, value in found["contact"].items():
         profile["contact"][key] = profile["contact"].get(key) or value
     profile["summary"] = profile["summary"] or found["summary"]
-    flat = lambda job: re.sub(r"\W+", "", (job.get("company") or job.get("title") or "").lower())
+    flat = lambda job: (re.sub(r"\W+", "", ((job.get("company") or "") + (job.get("title") or "")).lower()), tuple(re.findall(r"(?:19|20)\d\d", job.get("dates") or "")))
     have = {flat(j) for j in profile["jobs"]}
     fresh = [j for j in found["jobs"] if flat(j) not in have]
     profile["jobs"] += fresh
@@ -161,13 +169,14 @@ def parse(text):
             contact.setdefault("linkedin", m.group(0))
         elif re.search(r"\.(com|net|org|io|dev|me|co|au|uk|nz|ca)\b", m.group(0), re.I):
             contact.setdefault("website", m.group(0))
-    for line in lines[:6]:
+    top = [x for x in lines[:6] if not re.search(r"\b(?:%s)\b" % RANK, x, re.I)] + lines[:6]   # a job title can sit above the name
+    for line in top:
         words = line.split()
         if 2 <= len(words) <= 5 and not re.search(r"[\d@/:]", line) and not heading(line) and not re.search(r"resume|r\u00e9sum\u00e9|curriculum|vitae", line, re.I):
             contact["name"] = line.title() if line.isupper() else line
             break
 
-    part, job, held, out["skipped"] = None, None, [], []
+    part, job, held, out["skipped"], left = None, None, [], [], False
     for line in lines:
         kind = heading(line) if line else None
         if kind:
@@ -192,6 +201,15 @@ def parse(text):
             if dates and not BULLET.match(line):
                 rest = (line[:dates.start()] + " " + line[dates.end():]).strip(" ,|-\u2013\u2014\u00b7")
                 title, company = split_role(rest) if rest else ("", "")
+                left = left or not rest and not held and not job   # dates down the left side, so the title comes after them
+                if left and not rest:
+                    if job:
+                        job["points"] += [{"text": x, "ok": False} for x in held]
+                    job, held = {"title": "", "company": "", "dates": dates.group(1), "points": [], "open": True}, []
+                    out["jobs"].append(job)
+                    continue
+                if len(held) > 1 and PLACE.fullmatch(held[-1]):
+                    held.pop()
                 if held and not rest:
                     use = held[-2:] if len(held) == 1 or not job or len(held[-2]) < 60 else held[-1:]
                     title, company = split_role(use[0]) if len(use) == 1 else (use[0], use[1])
@@ -208,6 +226,9 @@ def parse(text):
             elif BULLET.match(line) and job:
                 job["points"].append({"text": plain, "ok": False})
                 job["open"] = False
+            elif job and job.get("open") and not job["title"]:
+                job["title"], job["company"] = split_role(plain)
+                job["open"] = not job["company"]
             elif job and job.pop("open", False):
                 job["company"] = plain
             elif job and (len(plain) > 70 or (plain.endswith(".") and len(plain) > 25)):
@@ -218,5 +239,7 @@ def parse(text):
         job["points"] += [{"text": x, "ok": False} for x in held]
     for job in out["jobs"]:
         job.pop("open", None)
+        if ROLE.search(job["company"]) and not ROLE.search(job["title"]) and job["title"]:
+            job["title"], job["company"] = job["company"], job["title"]   # some people put the company first
     out["skills"] = list(dict.fromkeys(out["skills"]))[:60]
     return out

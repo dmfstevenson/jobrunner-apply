@@ -4,15 +4,15 @@ import re
 # Always left to the person, and never saved. A guess here could be a false statement in someone's name.
 YOURS = [
     (r"password|passcode|verification code|one[- ]time code", "Type passwords and codes in the form yourself."),
-    (r"passport (?:no|num)|social security|\bssn\b|tax file|\btfn\b|national (?:id|insurance)|bank (?:account|details)|\biban\b|card number", "Private ID and bank numbers are never kept here."),
+    (r"(?:passport|licen[cs]e|medicare|nhs|aadhaar|\bpan|\bid|identity)(?: card)? (?:no\b|num|card)|\baadhaar\b|\bpin\b|maiden name|social security|\bssn\b|tax file|\btfn\b|national (?:id|insurance)|bank (?:account|details)|\biban\b|card number", "Private ID and bank numbers are never kept here."),
     (r"\bi (?:have read|agree|accept|acknowledge|certify|confirm|declare|consent|understand|authori[sz]e)\b|by (?:ticking|checking|submitting|signing)|terms (?:and|&|of)|privacy|declaration|\bsignature\b|e-?sign", "This is a promise in your name. Read it, then answer it in the form."),
     (r"convict|criminal|offen[cs]e|\barrest|disciplin|dismissed|terminated|misconduct|bankrupt|litigation|investigat", "Only you can answer this one."),
     (r"non-?compete|non-?solicit|restrictive covenant|confidentiality agreement|bound by", "This is about agreements you've signed. Only you can answer it."),
     (r"disab|medical|health|injur|vaccin|\bpregnan", "It's up to you whether to answer questions about your health."),
-    (r"\bgender|\bsex\b|\brace\b|ethnic|veteran|sexual|religio|pronoun|\bage\b|date of birth|birth ?date|aboriginal|indigenous|hispanic|marital", "It's up to you whether to answer this one."),
+    (r"\bgender|\bsex\b|\brace\b|ethnic|veteran|sexual|religio|pronoun|\bage\b|date of birth|birth ?date|year of birth|birthday|(?:over|under|at least) (?:the age of )?\d+(?: years)?(?: of age| old)?\W*$|years (?:old|of age)|aboriginal|indigenous|hispanic|marital", "It's up to you whether to answer this one."),
     (r"conflict of interest|related to (?:any|an|someone)|relatives?\b|family member", "Only you know this one."),
 ]
-PER_JOB = re.compile(r"sponsor|\bvisa\b|authori[sz]|right to work|work rights|eligible to work|legally|salary|compensation|\bpay\b|remuneration|how many years|years of|why (?:do|are|would)|cover letter", re.I)
+PER_JOB = re.compile(r"sponsor|\bvisa\b|authori[sz]|right to work|work rights|eligible to work|legally|salary|compensation|\bpay\b|remuneration|how many years|years of|why (?:do|are|would)|cover letter|citizen|immigration|\bus\b|\bour\b|\bhere\b|know anyone|\breferr|employee|worked (?:for|at|with)|previously|applied|this (?:company|role|job|position|organi[sz]ation)", re.I)
 CONTACT = [
     ("first", r"(?:legal |preferred )?(?:first|given) names?"), ("last", r"(?:legal )?(?:last|family) name|surname"),
     ("name", r"(?:your )?(?:full |legal )*name|name \(?first and last\)?"), ("email", r"(?:your )?e-?mail(?: address)?|(?:confirm|re-?enter) (?:your )?e-?mail(?: address)?"),
@@ -23,6 +23,7 @@ CONTACT = [
     ("website", r"(?:personal |your )?(?:website|portfolio)(?: url)?|website(?: ?/ ?portfolio)?"),
 ]
 # Headings that mean the boxes below may be about another person. Kept narrow: "Store Manager" is usually the job's own title.
+ASKS_PAY = re.compile(r"(?:what (?:is|are) your )?(?:(?:salary|pay|compensation|remuneration) (?:expectations?|requirements?)|(?:expected|desired|required) (?:annual |base )*(?:salary|pay|compensation|remuneration)(?: (?:per|a) (?:year|annum))?)")
 SOMEONE_ELSE = re.compile(r"\breferees?\b|\breferences?\b|\breferr(?:al|ed|er)|emergency|next of kin|\b(?:previous|current|last) employer|(?:employment|work) (?:history|experience)|"
                           r"^(?:education|schools?|employers?|experience|(?:line |your |current )?(?:manager|supervisor)(?:'?s? (?:name|details|contact.*))?)\W*$|spouse", re.I)
 COMMON = [
@@ -35,7 +36,7 @@ COMMON = [
 ]
 COUNTRIES = {
     "Australia": r"australia", "New Zealand": r"new zealand", "United States": r"united states|\bu\.?s\.?a?\b(?!\w)", "Canada": r"canada",
-    "United Kingdom": r"united kingdom|\bu\.?k\.?\b|britain", "Ireland": r"ireland", "Singapore": r"singapore", "India": r"\bindia\b",
+    "United Kingdom": r"united kingdom|\bu\.?k\.?\b|britain|northern ireland", "Ireland": r"(?<!northern )ireland", "Singapore": r"singapore", "India": r"\bindia\b",
     "Germany": r"germany", "France": r"france", "Netherlands": r"netherlands", "South Africa": r"south africa", "Philippines": r"philippines", "Malaysia": r"malaysia",
 }
 
@@ -64,23 +65,35 @@ def give(value, source):
     return {"value": value, "why": source, "yours": False}
 
 
+# Only these wordings get an answer. "Has your right to work ever been revoked?" looks close and means something else, so anything not here stays blank.
+NOW = r"(?:,? ?now,? (?:or|and/or) in the future,?| currently)?"
+CAN = re.compile(r"(?:are you (?:currently |legally |lawfully )*(?:authori[sz]ed|eligible|entitled|permitted|allowed|able) to (?:legally |lawfully )?work|"
+                 r"do you (?:currently )?have (?:the |a |current |valid |legal )*(?:right to work|work rights|authori[sz]ation to work|work authori[sz]ation)|can you legally work) (?:in|for) (?:the )?@")
+VISA = re.compile(r"(?:will|do|would) you" + NOW + r" (?:require|need)" + NOW + r" (?:an? )?(?:(?:employment |work |employer )?visa )?(?:sponsorship|sponsored)"
+                  r"(?: for (?:an? )?(?:employment |work )?visa(?: status)?)? (?:to (?:legally |lawfully )?work |for (?:employment|work) |to be employed )?in (?:the )?@")
+
+
 def work_rights(label, profile):
-    can = re.search(r"authori[sz]ed|right to work|work rights|eligible to work|legally (?:able|entitled|permitted|allowed)|permitted to work", label, re.I)
-    visa = re.search(r"sponsor|\bvisa\b", label, re.I)
-    if not can and not visa:
+    if not re.search(r"authori[sz]|right to work|work rights|eligible to work|legally|(?:permitted|entitled|allowed|able) to work|sponsor|\bvisa\b", label, re.I):
         return None
-    if can and visa:
-        return leave("This asks two things at once, about visas and the right to work. Read it closely and pick the answer yourself.")
-    if re.search(r"citizen|resident|visa holder|unrestricted|restriction|limit|full[- ]?time|permanent|indefinite|\band\b|\bor\b|\bif\b", label, re.I) and not re.search(r"now or in the future", label, re.I):
-        return leave("This asks about more than the right to work. Please answer it yourself.")
     named = countries_in(label)
     if len(named) != 1:
         return leave("This is about the right to work, but it doesn't name one country we recognise. Please answer it yourself.")
+    plain = re.sub(COUNTRIES[named[0]] + r"(?: of america)?", "@", norm(label), flags=re.I)
+    can, visa = CAN.fullmatch(plain), VISA.fullmatch(plain)
+    if not can and not visa:
+        return leave("This is about the right to work, but it isn't worded in a way we're sure of. Read it closely and answer it yourself.")
     if named[0] not in profile["work_countries"]:
         return leave("You haven't told us you can work in %s, so we left this blank." % named[0])
-    if can and re.search(r"\bnot\b|\bunable\b", label, re.I) or visa and not re.search(r"\b(?:need|require)", label, re.I):
-        return leave("The wording here is unusual. Please answer it yourself.")
     return give("Yes" if can else "No", "You said you can work in %s without a visa" % named[0])
+
+
+def split_name(contact):
+    """First and last name. With three or more words we can't tell where to split, so the person says which part is the last name."""
+    words, last = contact["name"].split(), contact.get("last", "").strip()
+    if last and contact["name"].lower().endswith(" " + last.lower()):
+        return contact["name"][:-len(last)].strip(), last
+    return (words[0], words[1]) if len(words) == 2 else (words[0] if len(words) == 1 else "", "")
 
 
 def answer(label, profile):
@@ -105,14 +118,15 @@ def answer(label, profile):
         if re.search(r"current|previous|last|present", plain):
             return leave("We never fill in what you earn now.")
         wants = profile["wants"]
-        if wants["fill_pay"] and wants["pay"] and re.search(r"expect|desired|require|seeking", plain):
+        if wants["fill_pay"] and wants["pay"] and ASKS_PAY.fullmatch(plain):
             return give(wants["pay"], "The pay you asked us to use")
-        return leave("You haven't asked us to fill in pay.")
-    contact, name = profile["contact"], profile["contact"]["name"].split()
-    values = dict(contact, first=name[0] if name else "", last=" ".join(name[1:]))
+        return leave("We only fill in pay when you've asked us to and the question is a plain one.")
+    contact = profile["contact"]
+    first, last = split_name(contact)
+    values = dict(contact, first=first, last=last)
     for key, pattern in CONTACT:
         if re.fullmatch(pattern, plain, re.I):
-            return give(values[key], "Your contact details") if values.get(key) else leave("This isn't in your contact details yet.")
+            return give(values[key], "Your contact details") if values.get(key) else leave("We can't tell which part of your name is your last name. Add it in your details." if key in ("first", "last") and contact["name"] else "This isn't in your contact details yet.")
     for item in COMMON:
         if re.fullmatch(item["match"], plain.replace("\u2019", "'"), re.I):
             saved = profile["common"].get(item["id"])
@@ -135,6 +149,8 @@ def decide(rows, profile):
         found = answer(row["label"], profile)
         plain, about = norm(row["label"]), row.get("section") or ""
         kind = next((k for k, p in CONTACT if re.fullmatch(p, plain, re.I)), None)
+        if found["why"] == "The pay you asked us to use" and row.get("kind", "text") != "text":
+            found = leave("This asks about pay with set choices. Please pick one yourself.")
         if kind and found["value"] is not None:
             if SOMEONE_ELSE.search(about):
                 found = leave("This is under \u201c%s\u201d, so it may not be about you. Please fill it in yourself." % about[:60])
@@ -145,12 +161,12 @@ def decide(rows, profile):
     return out
 
 
+SAME = [{"united states", "united states of america", "usa", "us", "u.s.", "u.s.a."}, {"united kingdom", "uk", "u.k.", "great britain"}]
+
+
 def pick(options, want):
-    """The one option that means `want`, or None when there's no match or more than one."""
+    """The one option that says exactly `want`. "Yes, with a visa" isn't "Yes", so a near match is left to the person."""
     tidy = lambda s: re.sub(r"\s+", " ", s or "").strip().lower()
-    want = tidy(want)
-    same = [o for o in options if tidy(o) == want]
-    if len(same) == 1:
-        return same[0]
-    starts = [o for o in options if re.match(re.escape(want) + r"(?!\w)", tidy(o))] if want else []
-    return starts[0] if len(starts) == 1 and not same else None
+    names = next((group for group in SAME if tidy(want) in group), {tidy(want)})
+    same = [o for o in options if tidy(o) in names]
+    return same[0] if len(same) == 1 and tidy(want) else None

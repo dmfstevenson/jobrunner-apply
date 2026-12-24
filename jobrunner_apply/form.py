@@ -24,6 +24,10 @@ OFF_LIMITS = [
 WAIT = 5000
 
 
+# A button inside a form sends it unless the page says otherwise, so we never click one of those.
+SENDS = "e => { const b = e.closest('button,input,a'); return !!b && ((b.type === 'submit' && !!b.form) || (b.tagName === 'A' && !!b.href)); }"
+
+
 class Problem(Exception):
     """Something the person should read. The text is shown to them as it is."""
 
@@ -188,9 +192,11 @@ class Window:
                     button.check(timeout=WAIT, force=not button.is_visible())
                     if not button.is_checked():
                         return "This one wouldn't take the answer. Please pick it in the form."
-                value = choice
+                row["chosen"] = choice
             elif row["kind"] == "list":
                 box = spot(row["key"].split(":")[1])
+                if box.evaluate(SENDS):
+                    return "This button could send the form, so we left it alone. Please do this one yourself."
                 box.click(timeout=WAIT)
                 frame.wait_for_timeout(400)
                 seen = lambda: [t.strip() for t in frame.locator("[role=option]:visible").all_inner_texts()]
@@ -204,9 +210,14 @@ class Window:
                         box.fill("", timeout=WAIT)
                     box.press("Escape")
                     return "None of the choices here clearly matches \u201c%s\u201d. Please pick one yourself." % value
-                frame.get_by_role("option", name=choice, exact=True).first.click(timeout=WAIT)
+                option = frame.get_by_role("option", name=choice, exact=True).first
+                if option.evaluate(SENDS):
+                    return "This button could send the form, so we left it alone. Please do this one yourself."
+                option.click(timeout=WAIT)
                 frame.wait_for_timeout(200)
-                return ""
+                stayed = box.evaluate("(e, want) => { if ((e.value || '').includes(want)) return true; for (let i = 0; i < 4 && e; i++, e = e.parentElement) if (!e.querySelector('[role=option]') && (e.innerText || '').includes(want)) return true; return false; }", choice)
+                row["chosen"] = choice
+                return "" if stayed else "We picked \u201c%s\u201d but couldn't see it stay there. Please check it in the form." % choice
             else:
                 return "Please do this one in the form."
             if row["kind"] == "text":
@@ -218,8 +229,11 @@ class Window:
             return "This one wouldn't take the answer. Please do it in the form."
         return ""
 
-    def _fill(self, resume, letter):
+    def _fill(self, resume, letter, only):
         page, rows = self._scan_newest()
+        if only is not None and urlsplit(page.url).netloc not in only:
+            raise Problem("The person hasn't filled in a page on this site yet. Ask them to press \u201cFill this page\u201d in the app.")
+        before = [r["label"] for r in rows]
         profile, extra = store.load(), ""
         for row, found in zip(rows, answers.decide(rows, profile)):
             row["state"], row["why"], row["remember"], row["asked"] = "blank", "", answers.can_remember(row["label"]), answers.norm(row["label"])
@@ -247,16 +261,23 @@ class Window:
                 continue
             frame, _ = self.shown[row["key"]]
             trouble = self._put(frame, row, found["value"])
-            row.update(state="problem", why=trouble) if trouble else row.update(state="filled", value=found["value"], why=found["why"])
+            row.update(state="problem", why=trouble) if trouble else row.update(state="filled", value=row.get("chosen") or found["value"], why=found["why"])
+        if [r["label"] for r in self._scan(page)] != before:
+            extra = "The questions changed while we were filling this in. Check each answer against its question. "
         if self._robot_check(page):
-            extra = "There's a robot check on this page. Do that part yourself."
+            extra += "There's a robot check on this page. Do that part yourself."
         return {"title": page.title(), "url": page.url, "rows": rows, "note": extra}
 
-    def _answer(self, key, value):
-        self._tabs()
-        if key not in self.shown or off_limits(self.shown[key][0].url or ""):
+    def _answer(self, key, value, label):
+        # Read the page again first. A form can move its questions around, and an answer must never land on the wrong one.
+        old = [r["label"] for _, r in self.shown.values()]
+        self._scan_newest()
+        same = [k for k, (_, r) in self.shown.items() if r["label"] == label]
+        if len(same) > 1 and [r["label"] for _, r in self.shown.values()] == old:
+            same = [k for k in same if k == key]
+        if len(same) != 1 or not label:
             raise Problem("The page has changed since we read it. Press \u201cFill this page\u201d again.")
-        frame, row = self.shown[key]
+        frame, row = self.shown[same[0]]
         if answers.private(row["label"]):
             raise Problem("Please answer that one in the form itself.")
         trouble = self._put(frame, row, value)
@@ -283,11 +304,11 @@ class Window:
     def open(self, url):
         return self.do(self._open, url)
 
-    def fill(self, resume=None, letter=None):
-        return self.do(self._fill, resume, letter)
+    def fill(self, resume=None, letter=None, only=None):
+        return self.do(self._fill, resume, letter, only)
 
-    def answer(self, key, value):
-        return self.do(self._answer, key, value)
+    def answer(self, key, value, label):
+        return self.do(self._answer, key, value, label)
 
     def read(self):
         return self.do(self._read)

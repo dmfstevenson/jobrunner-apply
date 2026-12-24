@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import secrets
 import shutil
 import sys
@@ -28,7 +29,7 @@ def folder():
 def blank():
     return {
         "version": 1, "sample": False, "confirmed": False, "resume_text": "",
-        "contact": {"name": "", "email": "", "phone": "", "address": "", "city": "", "state": "", "postcode": "",
+        "contact": {"name": "", "email": "", "phone": "", "last": "", "address": "", "city": "", "state": "", "postcode": "",
                     "country": "", "linkedin": "", "website": ""},
         "summary": "", "jobs": [], "skills": [], "education": [],
         "common": {}, "work_countries": [], "remembered": [],
@@ -61,6 +62,48 @@ def save(data):
         temp.replace(path)
 
 
+def keep_old():
+    """Put a copy of the details aside before something replaces them."""
+    path = folder() / "profile.json"
+    if path.exists():
+        shutil.copy2(path, path.with_suffix(".bak"))
+
+
+def from_backup(found):
+    """Read a backup file. Anything that isn't the right shape is refused, because one bad entry could stop the app opening."""
+    start = blank()
+
+    def want(ok):
+        if not ok:
+            raise ValueError("bad backup")
+
+    def like(value, plan):
+        want(type(value) is type(plan))
+        if isinstance(plan, dict) and plan:
+            for k, v in plan.items():
+                if k in value:
+                    like(value[k], v)
+        if isinstance(plan, list) and plan:
+            for item in value:
+                like(item, plan[0])
+                if isinstance(plan[0], dict):
+                    for k, v in plan[0].items():
+                        item.setdefault(k, type(v)())
+    want(isinstance(found, dict) and found.get("version") == 1)
+    pair = [{"question": "", "answer": ""}]
+    lists = {"jobs": [{"title": "", "company": "", "dates": "", "points": [{"text": "", "ok": False}]}], "skills": [""], "education": [""], "work_countries": [""], "remembered": pair,
+             "applications": [{k: "" for k in ("company", "role", "url", "found", "ad", "date", "letter", "status")} | {"chased": False, "answers": pair}]}
+    data = {k: found.get(k, v) for k, v in start.items()}
+    like(data, {**start, **lists})
+    want(all(isinstance(v, str) for k in ("contact", "common") for v in data[k].values()) and all(re.fullmatch(r"\d{4}-\d\d-\d\d", a["date"]) for a in data["applications"]))
+    for k, v in start.items():
+        if isinstance(v, dict):
+            data[k] = {**v, **data[k]}
+    data["helper"] = False
+    resume_version(data)
+    return data
+
+
 def key():
     """The code that lets the browser button talk to this app. Made once, kept in the same private folder."""
     path = folder() / "button-key.txt"
@@ -80,7 +123,7 @@ def delete_everything():
     """Remove only what this program made, never the whole folder a person may have pointed it at."""
     with LOCK:
         base = folder()
-        for name in ("profile.json", "profile.tmp", "button-key.txt", "running.json"):
+        for name in ("profile.json", "profile.tmp", "profile.bak", "button-key.txt", "running.json"):
             (base / name).unlink(missing_ok=True)
         for name in ("files", "browser"):
             shutil.rmtree(base / name, ignore_errors=True)
@@ -91,6 +134,16 @@ def resume_version(profile):
     parts = [profile["contact"], profile["summary"], profile["skills"], profile["education"],
              [[j.get("title"), j.get("company"), j.get("dates"), [p["text"] for p in j.get("points", []) if p.get("ok")]] for j in profile["jobs"]]]
     return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()[:12]
+
+
+def shareable(profile):
+    """The facts an assistant gets, with the person's name and contact details taken out of the wording."""
+    hide = [re.escape(v) for k, v in profile["contact"].items() if v and k in ("name", "email", "phone", "address", "linkedin", "website")]
+    hide += [r"\b%s\b" % re.escape(w) for w in profile["contact"]["name"].split() if len(w) > 2]
+    hide += [r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", r"(?<![\w/])\+?\(?\d[\d ().-]{7,17}\d(?![\w/])"]
+    # Years like "2019 - 2022" look a little like a phone number, so they stay.
+    tidy = lambda t: re.sub("|".join(hide), lambda m: m.group(0) if re.fullmatch(r"(?:19|20)\d\d\W+(?:19|20)\d\d", m.group(0)) else "[removed]", t, flags=re.I)
+    return [{"text": tidy(f["text"]), "from": tidy(f["from"])} for f in facts(profile)]
 
 
 def facts(profile):

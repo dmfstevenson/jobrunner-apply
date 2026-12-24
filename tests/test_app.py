@@ -1,5 +1,6 @@
 """Run with: python -m unittest discover tests"""
 import base64
+import http.server
 import json
 import os
 import pathlib
@@ -56,6 +57,18 @@ class Importing(unittest.TestCase):
         self.assertEqual([(j["title"], j["company"], len(j["points"])) for j in p["jobs"]], [("Storeperson", "Pine & Bolt Hardware", 2), ("Cook", "Red Pan Cafe", 1)])
         self.assertEqual(p["skipped"], ["Languages"])
 
+    def test_more_layouts(self):
+        jobs = lambda text: [(j["title"], j["company"], len(j["points"])) for j in importer.parse("Robin Hale\n\nRelevant Experience\n" + text)["jobs"]]
+        self.assertEqual(jobs("Cook\nRed Pan Cafe\nBallarat, VIC\n2017 - 2018\n- Cooked\n"), [("Cook", "Red Pan Cafe", 1)])
+        self.assertEqual(jobs("Red Pan Cafe\nCook\nSummer 2017 - 18\n\u2022 Cut food waste by\n30% over one year\n"), [("Cook", "Red Pan Cafe", 1)])
+        self.assertEqual(jobs("2019 - 2020\nCook\nRed Pan Cafe\n- Cooked\n2017 - 2018\nDriver\nBlue Van Co\n- Drove\n"), [("Cook", "Red Pan Cafe", 1), ("Driver", "Blue Van Co", 1)])
+        self.assertEqual(importer.parse("Warehouse Team Leader\nRobin Hale\n\nSkills\nStock")["contact"]["name"], "Robin Hale")
+
+    def test_a_promotion_is_a_new_job(self):
+        mine, found = person(), importer.parse(SAMPLE)
+        found["jobs"][0]["title"] = "Warehouse Manager"
+        self.assertEqual(importer.merge(mine, found), 1)
+
     def test_linkedin_pdf(self):
         text = """Contact
 robin.hale@example.com
@@ -87,6 +100,9 @@ Page 1 of 1"""
         p = importer.parse(text)
         self.assertEqual([(j["title"], j["company"], len(j["points"])) for j in p["jobs"]],
                          [("Warehouse Team Leader", "Harbour Lane Foods", 1), ("Depot Lead", "Quick Post Couriers", 1), ("Driver", "Quick Post Couriers", 0)])
+        self.assertEqual((p["contact"]["name"], p["skills"]), ("Robin Hale", ["Stock control", "Forklift safety", "Rostering"]))
+        again = importer.parse(text.replace("Ran the late sort.", "Ran the late sort"))
+        self.assertEqual([j["company"] for j in again["jobs"]], ["Harbour Lane Foods", "Quick Post Couriers", "Quick Post Couriers"])
         self.assertEqual(p["contact"]["linkedin"], "www.linkedin.com/in/robin-hale-example")
         mine = person()
         self.assertEqual(importer.merge(mine, p), 2)
@@ -109,6 +125,37 @@ class Answering(unittest.TestCase):
         for label in ("Are you legally authorised to work in Canada?", "Are you authorised to work in this country?", "Can you work in Australia without visa sponsorship?",
                       "Are you legally authorised to work for us?", "Do you have a visa for Australia?"):
             self.assertIsNone(self.says(label), label)
+
+    def test_work_rights_lookalikes_stay_blank(self):
+        for label in ("Will you now or in the future require sponsorship to work in Australia?", "Do you have the right to work in Australia?", "Are you legally authorized to work in Australia? *"):
+            self.assertIsNotNone(self.says(label), label)
+        for label in ("Have you ever been refused the right to work in Australia?", "Has your right to work in Australia ever been revoked?", "Do you lack the right to work in Australia?", "Does your right to work in Australia expire?",
+                      "Is there anything that would affect your right to work in Australia?", "Does your partner have the right to work in Australia?", "Are you able to work in Australia without needing sponsorship?",
+                      "I do not require visa sponsorship to work in Australia", "Have you previously required sponsorship to work in Australia?", "Are you unable to work in Australia?"):
+            self.assertIsNone(self.says(label), label)
+        p = person()
+        p["work_countries"] = ["Ireland"]
+        self.assertIsNone(answers.answer("Are you authorised to work in Northern Ireland?", p)["value"])
+        self.assertEqual(answers.answer("Are you authorised to work in Ireland?", p)["value"], "Yes")
+
+    def test_private_and_one_off_questions_are_never_saved(self):
+        for label in ("Driver licence number", "Medicare number", "NHS number", "PIN", "Mother's maiden name", "Year of birth", "Are you over 18?", "What is your US citizenship status?", "Have you worked for us before?",
+                      "Do you know anyone who works here?", "Were you referred by an employee?"):
+            self.assertFalse(answers.can_remember(label), label)
+        self.assertTrue(answers.can_remember("Preferred shift"))
+
+    def test_pay_only_when_plainly_asked(self):
+        p = person()
+        p["wants"].update(pay="70000", fill_pay=True)
+        for label in ("Do you agree to our expected salary?", "Do you require a salary above the advertised range?"):
+            self.assertIsNone(answers.answer(label, p)["value"], label)
+
+    def test_names_with_three_words(self):
+        p = person()
+        p["contact"]["name"] = "Mary Ann Smith"
+        self.assertIsNone(answers.answer("Last name", p)["value"])
+        p["contact"]["last"] = "Smith"
+        self.assertEqual([answers.answer(x, p)["value"] for x in ("First name", "Last name")], ["Mary Ann", "Smith"])
 
     def test_never_guesses(self):
         for label in ("How many years of forklift experience do you have?", "Have you ever been convicted of a crime?", "Gender", "Do you have a disability?", "I agree to the terms",
@@ -139,8 +186,10 @@ class Answering(unittest.TestCase):
         self.assertFalse(answers.can_remember("Have you ever been convicted?"))
 
     def test_options(self):
-        self.assertEqual(answers.pick(["Yes, I do", "No"], "Yes"), "Yes, I do")
-        self.assertIsNone(answers.pick(["Yes, now", "Yes, later", "No"], "Yes"))
+        self.assertEqual(answers.pick(["Yes", "No"], "Yes"), "Yes")
+        self.assertEqual(answers.pick(["USA", "United States Minor Outlying Islands"], "United States"), "USA")
+        for options, want in ((["Yes, with visa sponsorship", "No"], "Yes"), (["Yes", "No, but I will in the future"], "No"), (["Victoria (Canada)"], "Victoria")):
+            self.assertIsNone(answers.pick(options, want), options)
         self.assertIsNone(answers.pick(["Not sure", "Yes"], "No"))
 
 
@@ -234,12 +283,84 @@ class WholeThing(unittest.TestCase):
         self.assertFalse(call("suggest_letter", text="I lead a crew of 8.")[1])
         self.assertTrue(call("suggest_answer", question="Do you have a disability?", answer="No", because="")[1])
         self.assertFalse(call("suggest_answer", question="Favourite tool", answer="Scanner", because="your skills")[1])
+        self.assertTrue(call("suggest_answer", question="Favourite tool", answer="Call 0491 570 006", because="")[1], "it can't test a guess at the phone number")
         self.assertIn("rules against", call("open_form", url="https://www.linkedin.com/jobs/1")[0])
+        self.assertFalse(call("open_form", url="https://jobs.example.com/1")[1])
+        self.assertEqual(self.post("agent_offers")["offers"]["open"], "https://jobs.example.com/1")
+        self.assertNotIn("jobs.example.com", str(self.app.sites), "only the person can open a form")
+        self.assertIn("Missing: text", call("suggest_letter")[0])
         for name in ("save", "submit", "answer", "record"):
             with self.assertRaises(urllib.error.HTTPError):
                 r = urllib.request.Request("http://127.0.0.1:%d/do/agent" % self.app.port, json.dumps({"tool": name}).encode(), {"X-Key": store.key()})
                 urllib.request.urlopen(r)
         self.assertEqual(self.post("agent_offers")["offers"]["answers"]["favourite tool"]["answer"], "Scanner")
+
+    def test_only_the_link_opens_the_app(self):
+        base = "http://127.0.0.1:%d/" % self.app.port
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(base)
+        self.assertEqual(e.exception.code, 403)
+        self.assertNotIn(self.app.token.encode(), e.exception.read())
+        link = self.app.link()
+        browser = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
+        self.assertIn(self.app.token.encode(), browser.open(link).read())
+        self.assertIn(self.app.token.encode(), browser.open(base).read())
+        with self.assertRaises(urllib.error.HTTPError):
+            urllib.request.urlopen(link)   # it works once
+
+    def test_damaged_backups_change_nothing(self):
+        before = json.dumps(store.load())
+        for change in ({"jobs": ["x"]}, {"jobs": [{"points": None}]}, {"jobs": [{"points": [{"text": 5}]}]}, {"applications": [{}]}, {"contact": {"name": 5}}, {"skills": [None]}, {"version": 2}):
+            raw = base64.b64encode(json.dumps({**store.blank(), **change}).encode()).decode()
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                self.post("restore", {"file": raw})
+            self.assertEqual(e.exception.code, 400, change)
+        self.assertEqual(json.dumps(store.load()), before)
+        self.post("restore", {"file": base64.b64encode(before.encode()).decode()})
+
+    def test_awkward_forms(self):
+        """Small pages that have caught us out. The page is served by this test, and it records anything sent to it."""
+        sent = []
+        html = ["""<h1>Store Manager</h1><form action="/sent"><label for=c>Country</label><button id=c aria-haspopup=listbox>Select</button>
+          <fieldset><legend>Are you legally authorised to work in Australia?</legend><label><input type=radio name=a>Yes</label><label><input type=radio name=a>No</label>
+          <p>Have you ever been convicted of a crime?</p><label><input type=radio name=b>Yes</label><label><input type=radio name=b>No</label></fieldset>
+          <label for=v>Will you require visa sponsorship to work in Australia?</label><select id=v><option value="">Pick</option><option>Yes</option><option>No, but I will in the future</option></select>
+          <div style="position:absolute;left:-5000px"><label>Phone <input id=trap></label></div><label style="opacity:0">Email <input id=trap2></label>
+          <label id=q for=s>Preferred shift</label><input id=s><label for=t>Favourite tool</label><input id=t></form>"""]
+
+        class Page(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def do_GET(self):
+                sent.append(self.path)
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html")
+                self.end_headers()
+                self.wfile.write(html[0].encode())
+        web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page)
+        threading.Thread(target=web.serve_forever, daemon=True).start()
+        self.addCleanup(web.shutdown)
+        p = person()
+        p["contact"]["country"] = "Australia"
+        store.save(p)
+        self.post("open_form", {"url": "http://127.0.0.1:%d/" % web.server_port})
+        rows = {r["label"]: r for r in self.post("fill")["rows"]}
+        run = lambda js: self.app.window.do(lambda: self.app.window.page.evaluate(js))
+        self.assertEqual([x for x in sent if "sent" in x], [], "nothing was sent")
+        self.assertEqual(run("[...document.querySelectorAll('[name=a],[name=b]')].map(e => e.checked)"), [True, False, False, False])
+        self.assertEqual(rows["Have you ever been convicted of a crime?"]["state"], "yours")
+        self.assertEqual(run("['v','trap','trap2'].map(i => document.getElementById(i).value)"), ["", "", ""])
+        shift = rows["Preferred shift"]
+        run("document.getElementById('q').textContent = 'Have you ever been convicted of a crime?'")
+        with self.assertRaises(urllib.error.HTTPError):
+            self.post("answer", {"key": shift["key"], "label": shift["label"], "value": "No"})
+        run("document.forms[0].insertAdjacentHTML('afterbegin', '<label>New one <input></label>')")
+        self.post("answer", {"key": rows["Favourite tool"]["key"], "label": "Favourite tool", "value": "Tape gun"})
+        self.assertEqual(run("['s','t'].map(i => document.getElementById(i).value)"), ["", "Tape gun"])
+        self.app.sites.clear()
+        with self.assertRaises(form.Problem):
+            self.app.fill({}, only=self.app.sites)   # an assistant can't fill a site the person hasn't used
 
     def test_other_websites_are_refused(self):
         for bad in ({"token": "wrong"}, {"host": "evil.example"}):
@@ -266,8 +387,8 @@ class WholeThing(unittest.TestCase):
         self.assertEqual(get("forklift")["state"], "blank")
         self.assertEqual((get("Gender")["state"], get("I declare")["state"]), ("yours", "yours"))
         with self.assertRaises(urllib.error.HTTPError):
-            self.post("answer", {"key": get("Gender")["key"], "value": "Woman"})
-        self.post("answer", {"key": get("forklift")["key"], "value": "0"})
+            self.post("answer", {"key": get("Gender")["key"], "label": get("Gender")["label"], "value": "Woman"})
+        self.post("answer", {"key": get("forklift")["key"], "label": get("forklift")["label"], "value": "0"})
         now = {r["label"]: r["value"] for r in self.post("read_form")["rows"]}
         self.assertEqual(next(v for k, v in now.items() if "forklift" in k), "0")
         self.assertEqual(next(v for k, v in now.items() if "authorised" in k), "Yes")

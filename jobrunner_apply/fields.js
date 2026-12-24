@@ -9,20 +9,30 @@
   const label = el => {
     let t = own(el);
     if (!t) { const host = el.getRootNode().host; t = host ? host.getAttribute('label') || host.getAttribute('aria-label') || '' : ''; }
-    if (!t) t = text(el.closest('fieldset')?.querySelector('legend')) || el.getAttribute('placeholder') || el.name || '';
+    const set = el.closest('fieldset');
+    if (!t && set && set.querySelectorAll('input,select,textarea').length === 1) t = text(set.querySelector('legend'));
+    if (!t) t = el.getAttribute('placeholder') || el.name || '';
     if (el.tagName === 'SELECT') for (const o of el.options) if (o.text.length > 3) t = t.replace(o.text, '');
     return t.replace(/\s+/g, ' ').trim().slice(0, 400);
   };
   const question = el => {   // the question above a set of round buttons
     const box = el.closest('fieldset,[role=radiogroup],[role=group]');
-    if (box) { const t = byIds(box, 'aria-labelledby') || text(box.querySelector('legend')) || box.getAttribute('aria-label'); if (t) return t.slice(0, 400); }
+    const names = root => new Set([...root.querySelectorAll('input[type=radio]')].map(x => x.name));
+    if (box && names(box).size < 2) { const t = byIds(box, 'aria-labelledby') || text(box.querySelector('legend')) || box.getAttribute('aria-label'); if (t) return t.slice(0, 400); }
     let up = el.parentElement;
     for (let i = 0; i < 6 && up; i++, up = up.parentElement) {
+      if (names(up).size > 1) break;   // this box holds another question too
       const before = up.previousElementSibling; if (before && text(before) && !before.querySelector('input,select,textarea')) return text(before).slice(0, 400);
     }
     return '';
   };
   const seen = el => { const r = el.getBoundingClientRect(), s = getComputedStyle(el); return r.width > 1 && r.height > 1 && s.visibility !== 'hidden' && s.display !== 'none'; };
+  // Some sites hide a box from people to catch robots. If a person can't see it, we leave it alone.
+  const hidden = el => {
+    const r = el.getBoundingClientRect(); if (r.right + scrollX <= 0 || r.bottom + scrollY <= 0 || el.closest('[aria-hidden=true]')) return true;
+    for (let e = el; e; e = e.parentElement || e.getRootNode().host) { const s = getComputedStyle(e), b = e.getBoundingClientRect(); if (s.opacity === '0' || (s.overflow !== 'visible' && s.display !== 'contents' && s.display !== 'inline' && (b.width <= 1 || b.height <= 1))) return true; }
+    return false;
+  };
   const must = (el, l) => !!(el.required || el.getAttribute('aria-required') === 'true' || /\*\s*$/.test(l));
   const heads = deep(document, 'h1,h2,h3,h4,h5,h6,legend,[role=heading]').filter(e => text(e));
   const section = el => { let last = ''; for (const x of heads) if (x.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) last = text(x).slice(0, 120); return last; };
@@ -31,6 +41,7 @@
   for (const el of deep(document, 'input, select, textarea, [role=combobox], button[aria-haspopup=listbox]')) {
     if (['hidden', 'submit', 'button', 'image', 'reset', 'search'].includes(el.type) && !el.matches('[aria-haspopup=listbox]')) continue;
     if (el.closest('header,nav') || el.disabled) continue;
+    if (el.type === 'submit' && el.form) continue;   // a button like this sends the form, even when it looks like a list
     if (el.type === 'radio') {
       const box = el.closest('fieldset,[role=radiogroup]'); const key = el.name || box || el;
       const shown = seen(el) || seen(el.closest('label') || el) || seen(el.parentElement || el); if (!shown) continue;
@@ -40,6 +51,7 @@
     }
     const shown = seen(el) || el.type === 'file' || (el.type === 'checkbox' && seen(el.closest('label') || el.parentElement || el));
     if (!shown) continue;
+    if (!['checkbox', 'file'].includes(el.type) && hidden(el)) continue;
     const l = label(el), f = { label: l, section: section(el), required: must(el, l), key: mark(el), options: [] };
     if (el.tagName === 'SELECT') { f.kind = 'select'; const o = el.selectedOptions[0]; f.options = [...el.options].filter(x => x.value !== '' && !x.disabled).map(x => x.text.trim()); f.value = o && o.value !== '' && !o.disabled ? o.text.trim() : ''; }
     else if (el.type === 'checkbox') { f.kind = 'checkbox'; f.value = el.checked ? 'Ticked' : ''; }

@@ -1,7 +1,7 @@
 """Read a job ad next to the person's details, and check a letter before it goes anywhere."""
 import re
 
-from .store import facts
+from .store import facts, shareable
 
 FIGURE = re.compile(r"(?<![\w.])(?:[$\u00a3\u20ac]\s?)?\d[\d,]*(?:\.\d+)?\s?(?:%|percent\b|k\b|m\b)?", re.I)
 COMMON = set("""a an and any are as at be been being both but by can could do does for from had has have he her his how i if in
@@ -86,9 +86,12 @@ def figures(text):
     return out
 
 
-def check_letter(text, profile, ad=""):
+def check_letter(text, profile, ad="", private=True):
+    """private=False is for an assistant: it must not be able to test guesses about the person's contact details or saved answers."""
     problems, notes = [], []
-    known = "\n".join(f["text"] for f in facts(profile)) + "\n" + " ".join(str(v) for v in profile["contact"].values()) + "\n" + " ".join(map(str, profile["common"].values()))
+    known = "\n".join(f["text"] for f in (facts(profile) if private else shareable(profile)))
+    if private:
+        known += "\n" + " ".join(map(str, [*profile["contact"].values(), *profile["common"].values()]))
     have, in_ad = figures(known), figures(ad)
     for plain, shown in figures(text).items():
         if plain in have:

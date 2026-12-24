@@ -5,13 +5,14 @@ import csv
 import datetime
 import io
 import json
-import mimetypes
+import os
 import pathlib
 import re
 import secrets
 import sys
+import urllib.request
 import webbrowser
-from urllib.parse import quote
+from urllib.parse import parse_qs, quote, urlsplit
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import answers, check, documents, importer, store
@@ -19,13 +20,24 @@ from .form import Problem, Window, off_limits
 
 WEB = pathlib.Path(__file__).resolve().parent / "web"
 PAGES = {"/": "index.html", "/app.js": "app.js", "/style.css": "style.css", "/practice": "practice.html", "/practice.js": "practice.js", "/lang/es.json": "lang/es.json"}
+TYPES = {"html": "text/html", "js": "text/javascript", "css": "text/css", "json": "application/json"}   # Windows can get these wrong if we ask it
 BIGGEST = 12_000_000
 
 
 class App:
     def __init__(self, headless=False):
         self.token, self.window, self.port = secrets.token_urlsafe(24), Window(headless), 0
-        self.job, self.open, self.offers = {}, [], {"letter": None, "answers": {}, "job": None}
+        self.job, self.open, self.offers = {}, [], {"letter": None, "answers": {}, "job": None, "open": None}
+        self.cookie, self.again, self.tickets, self.sites = secrets.token_urlsafe(24), secrets.token_urlsafe(24), set(), set()
+
+    def link(self):
+        """A web address that opens the app once, in one browser. Other people using this computer can't open the app without it."""
+        ticket = secrets.token_urlsafe(24)
+        self.tickets.add(ticket)
+        return "http://127.0.0.1:%d/?start=%s" % (self.port, ticket)
+
+    def reopen(self, _):
+        return {"link": self.link()}
 
     # Each method here is something the page can ask for.
 
@@ -40,6 +52,9 @@ class App:
         profile, found = store.load(), importer.parse(text)
         if profile["sample"]:
             profile = store.blank()
+        if not ask.get("add") and profile["jobs"] and not found["jobs"]:
+            raise Problem("We couldn't find any jobs in that file, so we kept what you have. Try the Word version, or paste the text.")
+        store.keep_old()
         added = 0
         if ask.get("add"):
             added = importer.merge(profile, found)
@@ -85,7 +100,10 @@ class App:
         return {"files": documents.make_resume(profile, self.window)}
 
     def read_ad(self, ask):
-        self.job = {k: str(ask.get(k, "")) for k in ("company", "role", "ad", "url")}
+        new = {k: str(ask.get(k, "")) for k in ("company", "role", "ad", "url")}
+        if (new["company"], new["role"]) != (self.job.get("company"), self.job.get("role")):
+            self.forget_offers()
+        self.job = new
         return check.read_ad(ask["ad"], store.load())
 
     def draft_letter(self, ask):
@@ -118,16 +136,26 @@ class App:
             return {"off_limits": name}
         if store.load()["sample"] and not ask.get("practice"):
             raise Problem("You're using the made-up person. Add your own details before you open a real form.")
-        return self.window.open(url)
+        if urlsplit(url).port == self.port and urlsplit(url).hostname in ("127.0.0.1", "localhost") and not ask.get("practice"):
+            raise Problem("That's this app's own address. Use the address of the job form.")
+        self.open, self.offers["open"], self.offers["answers"] = [], None, {}
+        opened = self.window.open(url)
+        self.sites |= {urlsplit(url).netloc, urlsplit(opened["url"]).netloc}
+        return opened
 
-    def fill(self, ask):
+    def forget_offers(self):
+        self.offers.update(letter=None, answers={}, open=None)
+        self.open = []
+
+    def fill(self, ask, only=None):
         if not store.load()["confirmed"]:
             raise Problem("Check your details first. We only use lines you've said are right.")
         base = store.files()
         if store.load()["wants"]["attach"] == "own" and store.load()["own_file"] and "resume" in ask:
             ask = {**ask, "resume": store.load()["own_file"]}
         paths = [str(base / pathlib.Path(ask[k]).name) if ask.get(k) and (base / pathlib.Path(ask[k]).name).exists() else None for k in ("resume", "letter")]
-        found = self.window.fill(*paths)
+        found = self.window.fill(*paths, only=only)
+        self.sites.add(urlsplit(found["url"]).netloc)
         self.open = [{"question": r["label"], "choices": r["options"]} for r in found["rows"] if r["state"] in ("blank", "problem") and r["kind"] != "file" and answers.can_remember(r["label"]) and r["label"]]
         return found
 
@@ -140,44 +168,54 @@ class App:
         return {}
 
     def agent(self, ask):
-        """Everything an AI assistant can do. It never sees contact details, and it can't confirm, change or send anything."""
+        """Everything an AI assistant can do. It isn't given contact details, and it can't confirm, change or send anything."""
         profile, name, data = store.load(), ask.get("tool"), ask.get("data") or {}
+        needs = {"check_letter": ["text"], "suggest_letter": ["text"], "suggest_answer": ["question", "answer"], "open_form": ["url"], "set_job": ["company", "role", "ad"]}.get(name, [])
+        missing = [k for k in needs if not isinstance(data, dict) or not str(data.get(k) or "").strip()]
+        if missing:
+            raise Problem("Missing: %s." % ", ".join(missing))
         if not profile["helper"]:
             raise Problem("The person hasn't switched on help from an assistant. They can do it in the app: Apply, then Your files, then Get help from an AI assistant.")
         if not profile["confirmed"]:
             raise Problem("The person hasn't finished checking their details in the app yet.")
         if name == "look_at_application":
-            return {"job": self.job or "No job yet. The person can paste one into the app, or you can use set_job.", "facts": store.facts(profile), "open_questions": self.open,
+            return {"job": self.job or "No job yet. The person can paste one into the app, or you can use set_job.", "facts": store.shareable(profile), "open_questions": self.open,
                     "looking_for": {k: profile["wants"][k] for k in ("titles", "places", "avoid")}}
         if name == "set_job":
             self.job = {k: str(data.get(k, ""))[:40000] for k in ("company", "role", "ad", "url")}
+            self.forget_offers()
             self.offers["job"] = self.job
             return "The job is in the app now. Ask the person to look at it."
         if name == "check_letter":
-            return check.check_letter(str(data["text"]), profile, self.job.get("ad", ""))
+            return check.check_letter(str(data["text"]), profile, self.job.get("ad", ""), private=False)
         if name == "suggest_letter":
-            found = check.check_letter(str(data["text"]), profile, self.job.get("ad", ""))
+            found = check.check_letter(str(data["text"]), profile, self.job.get("ad", ""), private=False)
             if found["problems"]:
                 raise Problem("Not passed on. Fix these first: " + " ".join(found["problems"]))
             self.offers["letter"] = str(data["text"])[:20000]
             return {"passed_on": True, "worth_fixing": found["notes"]}
         if name == "suggest_answer":
             question, value = str(data["question"]), str(data["answer"])[:5000]
-            if not answers.can_remember(question) or answers.answer(question, profile)["yours"]:
+            if not answers.can_remember(question) or re.search(r"licen[cs]e|certif|qualif|\bticket|have you ever|\byears?\b", question, re.I):
                 raise Problem("That question is for the person to answer themselves.")
             if answers.norm(question) not in [answers.norm(q["question"]) for q in self.open]:
                 raise Problem("That isn't one of the open questions. Use look_at_application to see them.")
-            found = check.check_letter(value, profile)["problems"]
+            found = check.check_letter(value, profile, private=False)["problems"]
             if found:
                 raise Problem("Not passed on. " + " ".join(found))
             self.offers["answers"][answers.norm(question)] = {"answer": value, "because": str(data.get("because", ""))[:500]}
             return "Passed on. The person will see it in the app and decide."
         if name == "open_form":
-            result = self.open_form({"url": str(data["url"])})
-            return "%s has rules against tools like this one. The person has to do that form by hand." % result["off_limits"] if "off_limits" in result else result
+            url = str(data["url"]).strip()
+            if off_limits(url):
+                return "%s has rules against tools like this one. The person has to do that form by hand." % off_limits(url)
+            if urlsplit(url).scheme not in ("http", "https"):
+                raise Problem("That doesn't look like a web address. It should start with https://")
+            self.offers["open"] = url[:2000]
+            return "The person will see the address in the app and decide whether to open it. Wait for them to say it's open."
         if name == "fill_form":
             resume = documents.safe(profile["contact"]["name"]) + "_Resume.pdf"
-            rows = self.fill({"resume": resume})["rows"]
+            rows = self.fill({"resume": resume}, only=self.sites)["rows"]
             return {"filled": sum(r["state"] in ("filled", "already") for r in rows), "left_for_the_person": [r["label"] for r in rows if r["state"] == "yours"], "open_questions": self.open}
         raise Problem("There is no tool called %s." % name)
 
@@ -185,7 +223,7 @@ class App:
         value = str(ask["value"]).strip()
         if not value:
             raise Problem("Type an answer first.")
-        question = self.window.answer(ask["key"], value)
+        question = self.window.answer(ask["key"], value, str(ask.get("label", "")))
         if ask.get("remember") and answers.can_remember(question):
             profile = store.load()
             profile["remembered"] = [r for r in profile["remembered"] if answers.norm(r["question"]) != answers.norm(question)] + [{"question": question, "answer": value}]
@@ -256,10 +294,12 @@ class App:
 
     def restore(self, ask):
         found = json.loads(base64.b64decode(ask["file"]))
-        blank = store.blank()
-        if not isinstance(found, dict) or found.get("version") != 1 or any(type(found.get(k, v)) is not type(v) for k, v in blank.items()):
-            raise Problem("That isn't a backup file from this app.")
-        store.save({k: found.get(k, v) for k, v in blank.items()})
+        try:
+            found = store.from_backup(found)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            raise Problem("That isn't a backup file from this app, or it's damaged. Nothing was changed.")
+        store.keep_old()
+        store.save(found)
         return {"profile": store.load()}
 
     def set_status(self, ask):
@@ -281,6 +321,10 @@ class App:
 
 ACTIONS = ("get", "import_resume", "use_sample", "save", "resume", "read_ad", "draft_letter", "check_letter", "letter", "file",
            "open_form", "fill", "answer", "read_form", "record", "applied_before", "agent_offers", "clear_offer", "spreadsheet", "backup", "restore", "set_status", "delete_everything")
+
+
+class Server(ThreadingHTTPServer):
+    allow_reuse_address = os.name != "nt"   # on Windows this would let two copies share one address
 
 
 def handler(app):
@@ -307,15 +351,27 @@ def handler(app):
             name = PAGES.get(self.path.split("?")[0])
             if not self.local() or not name:
                 return self.reply(404, b"Not found", "text/plain")
-            body = (WEB / name).read_bytes()
+            body, cookie = (WEB / name).read_bytes(), "jobrunner%d=%s" % (app.port, app.cookie)
+            if name == "index.html":
+                ticket = parse_qs(urlsplit(self.path).query).get("start", [""])[0]
+                known = cookie in [c.strip() for c in (self.headers.get("Cookie") or "").split(";")]
+                if ticket and (known or ticket in app.tickets):
+                    app.tickets.discard(ticket)
+                    self.send_response(303)
+                    self.send_header("Location", "/")
+                    self.send_header("Set-Cookie", cookie + "; HttpOnly; SameSite=Strict; Path=/")
+                    self.send_header("Content-Length", "0")
+                    return self.end_headers()
+                if not known:
+                    return self.reply(403, b"Start jobrunner-apply again the way you did the first time, and it will open here.", "text/plain")
             if name == "index.html":
                 body = body.replace(b"{{token}}", app.token.encode())
-            self.reply(200, body, mimetypes.guess_type(name)[0] or "text/plain")
+            self.reply(200, body, TYPES[name.rsplit(".", 1)[-1]])
 
         def do_POST(self):
             action, size = self.path.removeprefix("/do/"), int(self.headers.get("Content-Length") or 0)
-            allowed = action in ACTIONS and secrets.compare_digest(self.headers.get("X-Token", ""), app.token)
-            allowed = allowed or action in ("button", "agent") and secrets.compare_digest(self.headers.get("X-Key", ""), store.key())
+            has = lambda name, code: secrets.compare_digest(self.headers.get(name, "").encode("utf-8", "replace"), code.encode())
+            allowed = action in ACTIONS and has("X-Token", app.token) or action in ("button", "agent") and has("X-Key", store.key()) or action == "reopen" and has("X-Key", app.again)
             if not self.local() or not allowed or size > BIGGEST:
                 return self.reply(403, b'{"error": "That request was refused. Reload the page and try again."}')
             try:
@@ -335,11 +391,22 @@ def handler(app):
 def start(port=8765, headless=False):
     app = App(headless)
     try:
-        server = ThreadingHTTPServer(("127.0.0.1", port), handler(app))
+        server = Server(("127.0.0.1", port), handler(app))
     except OSError:
-        server = ThreadingHTTPServer(("127.0.0.1", 0), handler(app))
+        server = Server(("127.0.0.1", 0), handler(app))
     app.port = server.server_address[1]
     return app, server
+
+
+def already_running():
+    """The address of a copy that's already open, so a second click on the starter doesn't make a second app."""
+    try:
+        now = json.loads((store.folder() / "running.json").read_text(encoding="utf-8"))
+        ask = urllib.request.Request("http://127.0.0.1:%d/do/reopen" % int(now["port"]), b"{}", {"X-Key": now["again"]})
+        with urllib.request.urlopen(ask, timeout=3) as reply:
+            return json.load(reply)["link"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 
 def main():
@@ -347,10 +414,17 @@ def main():
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-browser", action="store_true", help="don't open the page for me")
     args = parser.parse_args()
+    link = already_running()
+    if link:
+        print("jobrunner-apply is already running. Opening it again.\n%s" % link)
+        return None if args.no_browser else webbrowser.open(link)
     app, server = start(args.port)
-    (store.folder() / "running.json").write_text(json.dumps({"port": app.port}), encoding="utf-8")
-    url = "http://127.0.0.1:%d/" % app.port
-    print("jobrunner-apply is running at %s\nLeave this window open while you use it. Press Ctrl+C to stop." % url)
+    note = store.folder() / "running.json"
+    note.unlink(missing_ok=True)
+    note.touch(mode=0o600)
+    note.write_text(json.dumps({"port": app.port, "again": app.again}), encoding="utf-8")
+    url = app.link()
+    print("jobrunner-apply is running. If it doesn't open by itself, copy this into your browser. It works once:\n%s\n\nLeave this window open while you use it. Press Ctrl+C to stop." % url)
     if not args.no_browser:
         webbrowser.open(url)
     try:

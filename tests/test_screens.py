@@ -28,7 +28,7 @@ class Screens(unittest.TestCase):
             page, faults = browser.new_page(), []
             page.on("pageerror", lambda e: faults.append(str(e)))
             page.on("console", lambda m: faults.append(m.text) if m.type == "error" else None)
-            page.goto("http://127.0.0.1:%d/" % app.port)
+            page.goto(app.link())
             page.wait_for_selector(".split")
             for button in page.get_by_role("button", name="All of these are right").all():
                 button.click()
