@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,14 +8,17 @@ version = "0.1.0"
 description = "A job application helper that runs on your own computer. You check every answer and press Submit yourself."
 readme = "README.md"
 requires-python = ">=3.10"
-license = {text = "MIT"}
-dependencies = ["playwright>=1.45", "python-docx>=1.1", "pypdf>=4.0"]
+license = "MIT"
+dynamic = ["dependencies"]
 
 [project.scripts]
 jobrunner-apply = "jobrunner_apply.server:main"
 
 [tool.setuptools]
-packages = ["jobrunner_apply"]
+packages = ["jobrunner_apply", "jobrunner_apply.web", "jobrunner_apply.web.lang"]
 
 [tool.setuptools.package-data]
-jobrunner_apply = ["web/*", "web/lang/*", "fields.js"]
+"*" = ["*"]
+
+[tool.setuptools.dynamic]
+dependencies = {file = ["requirements.txt"]}

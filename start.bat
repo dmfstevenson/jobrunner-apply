@@ -11,7 +11,7 @@ if errorlevel 1 (
 )
 if not exist .venv\ready (
   echo Setting up. This happens once and takes a minute or two.
-  %PY% -m venv .venv && .venv\Scripts\python -m pip install --quiet --disable-pip-version-check -e . && echo ok> .venv\ready
+  %PY% -m venv .venv && .venv\Scripts\python -m pip install --quiet --disable-pip-version-check -r requirements.txt && echo ok> .venv\ready
 )
 if not exist .venv\ready (
   echo Setup didn't finish. Check your internet connection and try again.
