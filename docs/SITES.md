@@ -6,9 +6,9 @@ This is a plain reading of the sites' own terms in December 2026. It isn't legal
 |---|---|---|
 | LinkedIn | [No bots or other automated access](https://www.linkedin.com/legal/user-agreement), and it may [restrict accounts](https://www.linkedin.com/help/linkedin/answer/a1341387) that use them | Stays off its pages. Copy buttons only |
 | Indeed | [No automation](https://www.indeed.com/legal) for applying, other than its own | Stays off its pages. Copy buttons only |
-| SEEK, Jobstreet, Jobsdb | [Restricts bots and scrapers](https://au.seek.com/terms) without written permission | Stays off their pages. Copy buttons only |
+| SEEK, Jobstreet, Jobsdb | SEEK [restricts bots and scrapers](https://au.seek.com/terms) without written permission. We haven't read the full Jobstreet and Jobsdb terms, so we treat them the same way | Stays off their pages. Copy buttons only |
 | MyGreenhouse accounts | [No automated access](https://my.greenhouse.io/users/agreement) | Stays off its pages |
-| A company's own careers page | It depends. Many use Workday, Greenhouse, Lever, Ashby and others, and each company can add its own rules | Fills in the page you opened, when you press the button. You send it |
+| A company's own careers page | It depends. [Workday's website terms](https://www.workday.com/en-us/legal/site-terms.html) bar apps that work with its sites without permission, and [iCIMS's](https://www.icims.com/legal/terms-of-use/) bar automatic tools. We couldn't tell whether those cover employers' job forms. Each company can add its own rules | Fills in the page you opened, when you press the button. You send it |
 
 We couldn't find a clear yes or no for every form system. If a site or a form says not to use tools like this, or asks for answers in your own words without help, do it by hand.
 

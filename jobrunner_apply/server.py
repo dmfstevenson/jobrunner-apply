@@ -7,6 +7,7 @@ import io
 import json
 import mimetypes
 import pathlib
+import re
 import secrets
 import sys
 import webbrowser
@@ -49,9 +50,12 @@ class App:
                     profile["contact"][key] = value
             for key in ("summary", "jobs", "skills", "education", "resume_text"):
                 profile[key] = found[key]
+        if ask.get("file") and not ask.get("add") and ask["name"].lower().endswith((".pdf", ".docx")):
+            profile["own_file"] = re.sub(r"[^\w .()-]+", "_", pathlib.Path(ask["name"]).name)
+            (store.files() / profile["own_file"]).write_bytes(base64.b64decode(ask["file"]))
         profile["confirmed"] = False
         store.save(profile)
-        return {"profile": profile, "added": added}
+        return {"profile": profile, "added": added, "skipped": found.get("skipped", [])}
 
     def use_sample(self, _):
         profile = store.load()
@@ -68,7 +72,7 @@ class App:
     def save(self, ask):
         """Save only the parts the page is allowed to change."""
         profile = store.load()
-        for key in ("contact", "summary", "jobs", "skills", "education", "common", "work_countries", "wants", "confirmed", "remembered", "sites", "tracker", "helper"):
+        for key in ("contact", "summary", "jobs", "skills", "education", "common", "work_countries", "wants", "confirmed", "remembered", "sites", "tracker", "helper", "draft"):
             if key in ask and type(ask[key]) is type(profile[key]):
                 profile[key] = {**profile[key], **ask[key]} if isinstance(ask[key], dict) else ask[key]
         store.save(profile)
@@ -120,6 +124,8 @@ class App:
         if not store.load()["confirmed"]:
             raise Problem("Check your details first. We only use lines you've said are right.")
         base = store.files()
+        if store.load()["wants"]["attach"] == "own" and store.load()["own_file"] and "resume" in ask:
+            ask = {**ask, "resume": store.load()["own_file"]}
         paths = [str(base / pathlib.Path(ask[k]).name) if ask.get(k) and (base / pathlib.Path(ask[k]).name).exists() else None for k in ("resume", "letter")]
         found = self.window.fill(*paths)
         self.open = [{"question": r["label"], "choices": r["options"]} for r in found["rows"] if r["state"] in ("blank", "problem") and r["kind"] != "file" and answers.can_remember(r["label"]) and r["label"]]
@@ -192,7 +198,8 @@ class App:
     def record(self, ask):
         """Keep a copy of what was on the form, read from the page itself."""
         profile = store.load()
-        rows = [{"question": r["label"], "answer": r["value"]} for r in ask.get("rows", []) if r.get("kind") != "password"]
+        rows = [{"question": r["label"], "answer": r["value"]} for r in ask.get("rows", [])
+                if r.get("kind") != "password" and not answers.private(r["label"])]
         profile["applications"].insert(0, {
             "company": ask.get("company", ""), "role": ask.get("role", ""), "url": ask.get("url", ""), "found": ask.get("found", ""), "ad": ask.get("ad", ""), "chased": False,
             "date": datetime.date.today().isoformat(), "answers": rows, "letter": ask.get("text", ""), "status": "Sent"})
@@ -229,13 +236,13 @@ class App:
         if not profile["confirmed"] or profile["sample"] and "/practice" not in ask["url"]:
             raise Problem("Open the app and check your own details first.")
         out = []
-        for row in ask["rows"][:400]:
+        rows = [{**r, "label": str(r.get("label", ""))} for r in ask["rows"][:400]]
+        for row, found in zip(rows, answers.decide(rows, profile)):
             if row.get("value"):
                 out.append({"state": "already"})
             elif row["kind"] not in ("text", "select", "radio"):
                 out.append({"state": "yours"})
             else:
-                found = answers.answer(row["label"], profile)
                 value = found["value"]
                 if value and row["kind"] != "text":
                     value = answers.pick(row["options"], value)

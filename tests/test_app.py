@@ -48,6 +48,14 @@ class Importing(unittest.TestCase):
         p = importer.parse("Robin Hale\n\nWork History\nDriver\nBlue Van Co\nJan 2019 to Dec 2020\n- Drove a van\n\nCook | Red Pan Cafe | 2017 - 2018\n- Cooked\n")
         self.assertEqual([(j["title"], j["company"]) for j in p["jobs"]], [("Driver", "Blue Van Co"), ("Cook", "Red Pan Cafe")])
 
+    def test_awkward_layouts(self):
+        p = importer.parse("Curriculum Vitae\nRobin Hale\n12 Example Street, Ballarat VIC 3350\n0491 570 006\n\nCareer Overview\nSix years in warehouses.\n\nWork History\n"
+                           "Storeperson, Pine & Bolt Hardware, Feb '19 - Mar '22\nRan the monthly stock count.\nTrained four new starters.\n\nCook, Red Pan Cafe, 2018\nCooked breakfast.\n\nLanguages\nSpanish\n")
+        self.assertEqual((p["contact"]["name"], p["contact"]["phone"]), ("Robin Hale", "0491 570 006"))
+        self.assertIn("Six years", p["summary"])
+        self.assertEqual([(j["title"], j["company"], len(j["points"])) for j in p["jobs"]], [("Storeperson", "Pine & Bolt Hardware", 2), ("Cook", "Red Pan Cafe", 1)])
+        self.assertEqual(p["skipped"], ["Languages"])
+
     def test_linkedin_pdf(self):
         text = """Contact
 robin.hale@example.com
@@ -107,6 +115,23 @@ class Answering(unittest.TestCase):
                       "Current salary", "Expected salary", "Are you bound by a non-compete?", "Passport number", "Password", "Date of birth", "Why do you want to work here?", ""):
             self.assertIsNone(self.says(label), label)
 
+    def test_close_but_different_questions_stay_blank(self):
+        p = person()
+        p["common"] = {"notice": "4 weeks", "driver": "Yes", "travel": "Yes", "relocate": "Yes"}
+        p["wants"].update(pay="70000", fill_pay=True)
+        for q in ("Do you have a current driver's licence?", "Are you willing to travel for work?", "Are you willing to relocate?", "Expected salary"):
+            self.assertIsNotNone(answers.answer(q, p)["value"], q)
+        for q in ("Do you have a heavy rigid driver's licence?", "Do you have a driver's licence that is currently suspended?", "Willing to travel overseas up to 75% of the time?",
+                  "Willing to relocate to Perth at your own expense?", "Are you an Australian citizen with the right to work in Australia?", "Expected hourly rate", "Expected salary in USD"):
+            self.assertIsNone(answers.answer(q, p)["value"], q)
+
+    def test_someone_elses_contact_details_stay_blank(self):
+        p = person()
+        rows = [{"label": "Email", "section": "Your details"}, {"label": "Email", "section": "Referee"}, {"label": "Phone", "section": "Emergency contact"}, {"label": "Email", "section": ""}]
+        self.assertEqual([bool(r["value"]) for r in answers.decide(rows, p)], [True, False, False, False])
+        for title in ("Store Manager", "Employment application", "Education Officer", "Customer Experience Lead"):
+            self.assertTrue(answers.decide([{"label": "Email", "section": title}], p)[0]["value"], title)
+
     def test_saved_answers_never_cover_per_job_questions(self):
         saved = [{"question": "Do you need sponsorship?", "answer": "No"}, {"question": "Favourite tool", "answer": "Tape gun"}]
         self.assertIsNone(self.says("Do you need sponsorship?", remembered=saved))
@@ -129,6 +154,12 @@ class Checking(unittest.TestCase):
         found = check.check_letter("I would welcome a chat. I have a proven track record. [why]", person())
         self.assertEqual((len(found["problems"]), len(found["notes"])), (1, 2))
 
+    def test_qualifications_and_number_words(self):
+        p = person()
+        p["education"] = []
+        self.assertTrue(check.check_letter("I have a nursing degree.", p)["problems"])
+        self.assertTrue(any("eleven" in n for n in check.check_letter("I did this for eleven years.", p)["notes"]))
+
     def test_ad(self):
         ad = "Storeperson\n\u2022 Forklift licence required\n\u2022 Stock control experience\nPay a registration fee of $50 by WhatsApp\n"
         found = check.read_ad(ad, person())
@@ -139,7 +170,7 @@ class Checking(unittest.TestCase):
 
 class Sites(unittest.TestCase):
     def test_off_limits(self):
-        for url in ("https://www.linkedin.com/jobs/1", "https://au.indeed.com/x", "https://au.seek.com/job/1", "https://www.seek.com.au/job/1", "https://my.greenhouse.io/"):
+        for url in ("https://www.linkedin.com/jobs/1", "https://au.indeed.com/x", "https://au.seek.com/job/1", "https://www.seek.com.au/job/1", "https://my.greenhouse.io/", "https://my.greenhouse.com/", "https://lnkd.in/x"):
             self.assertTrue(form.off_limits(url), url)
         for url in ("https://boards.greenhouse.io/x", "https://careers.example.com/?from=linkedin.com", "https://notlinkedin.com", "https://seekers.example.com"):
             self.assertIsNone(form.off_limits(url), url)
@@ -243,7 +274,12 @@ class WholeThing(unittest.TestCase):
         self.assertEqual(next(v for k, v in now.items() if "visa" in k), "No")
         self.assertEqual(next(v for k, v in now.items() if "I declare" in k), "")
         self.assertIsNone(self.app.window.do(lambda: self.app.window.page.evaluate("document.body.dataset.submitted || null")), "the form was never sent")
-        self.post("record", {"company": "Little Creek", "role": "Storeperson", "url": "https://x.example/1", "rows": self.post("read_form")["rows"]})
+        private = [{"label": "Gender", "value": "Woman", "kind": "select"}, {"label": "Tax file number", "value": "123", "kind": "text"}, {"label": "Have you been convicted of a crime?", "value": "No", "kind": "radio"}]
+        self.post("record", {"company": "Little Creek", "role": "Storeperson", "url": "https://x.example/1", "rows": self.post("read_form")["rows"] + private})
+        kept = json.dumps(store.load()["applications"])
+        for word in ("Gender", "Woman", "Tax file", "convicted"):
+            self.assertNotIn(word, kept)
+        self.assertIn("forklift", kept)
         self.assertEqual(self.post("applied_before", {"company": "little creek", "role": "Store person"})["before"]["status"], "Sent")
         self.assistant()
         self.app.window.do(lambda: self.app.window.page.reload())

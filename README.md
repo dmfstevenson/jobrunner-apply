@@ -8,43 +8,44 @@ It runs on your own computer. There's no account and no subscription. You don't 
 
 ## Start it
 
-You need [Python 3.10 or newer](https://www.python.org/downloads/) and Chrome, Edge, Brave or Chromium.
+1. Install [Python](https://www.python.org/downloads/) 3.10 or newer. If the installer shows **Add Python to PATH**, tick it. You also need Chrome, Edge, Brave or Chromium.
+2. Press the green **Code** button on this page, choose **Download ZIP**, and unzip it.
+3. Open the folder and start the app:
+   - **Windows:** double-click `start.bat`. It may just say "start". If Windows warns you, press **More info**, then **Run anyway**.
+   - **Mac:** double-click `start.command`. If your Mac blocks it, open **System Settings**, then **Privacy & Security**, scroll down and press **Open Anyway**.
+   - **Linux:** open a terminal in the folder and type `./start.sh`.
+4. A plain text window opens. The first start can take a few minutes, then the app opens in your browser.
 
-1. Press the green **Code** button on this page, choose **Download ZIP**, and unzip it.
-2. Open the folder and double-click the starter for your computer:
-   - Windows: `start.bat`
-   - Mac: `start.command` (the first time, right-click it and choose **Open**)
-   - Linux: `start.sh`
-3. The first start takes a minute or two. Then the app opens in your browser.
-
-On Windows, tick **Add Python to PATH** when you install Python.
+Keep the text window open while you use the app, and close it when you're done. To come back later, open the same file again.
 
 Want a look before you add anything? Press **Try it with a made-up person**.
 
 ## What you'll do
 
 1. **Add your resume.** PDF, Word or pasted text. You can add the PDF that LinkedIn saves of your profile too.
-2. **Check it.** Your resume is on the left and what we copied is on the right. Tick the lines that are true. Nothing else is ever used.
+2. **Check it.** Your resume is on the left and what we copied is on the right. Fix or remove anything that's wrong, and tick the work lines that are true. Work lines you don't tick are left out. The app makes a new, plain resume from this, so read it before you use it. You can attach your own file instead.
 3. **Answer the questions most forms ask,** like your notice period and where you can work.
 4. **Practise** on a form for a made-up company.
 5. **Apply.** Paste the job ad, see what it asks for, write a short letter, and fill in the form.
 
 ![Checking a resume, with the matching line marked](docs/images/check.png)
 
-After that it keeps a list of where you've applied, reminds you to follow up after ten days, and gives you a page to read before an interview. It can also tell you which of your job sites still have an old resume.
+After that it keeps a list of where you've applied and gives you a page to read before an interview. When you open the app, it shows jobs you sent ten or more days ago. It also keeps track of which job sites you've told it are up to date.
 
 ## What it won't do
 
 - **Press Submit, Next or Sign in.** There's no code in it that can.
-- **Guess.** If it doesn't know an answer, the box stays blank and you're told why.
+- **Guess.** It only answers questions it recognises, from what you've told it. The rest stay blank. It can still misread a question, so check every answer.
 - **Tick a promise, or answer questions about your health, background, age, criminal record or agreements you've signed.** Those are yours.
 - **Touch pages on LinkedIn, Indeed or SEEK.** Their rules restrict tools like this. You get copy buttons instead. [More about site rules](docs/SITES.md).
 - **Get around a robot check.**
-- **Apply to hundreds of jobs while you sleep.** Tools that do that send wrong answers under your name.
+- **Apply to hundreds of jobs while you sleep.** Tools that do that can send wrong answers under your name.
 
 ## Where your details go
 
-Into one folder on your computer, outside this project. The app shows you where. You can save a backup or delete everything from the same place. Nothing is sent anywhere, except what you put into a form and what you choose to share with an AI assistant.
+Into one folder on your computer, outside this project. The app shows you where. You can save a backup or delete everything from the same place. We don't send your details to anyone ourselves. When you press **Fill this page**, they go into the company's form. Some sites save your answers or upload your resume straight away, before you press Submit. If you use an AI assistant, it gets what you choose to share with it.
+
+Sign-ins from the form window are kept in the same folder. Deleting everything doesn't remove files you've saved somewhere else.
 
 The folder isn't locked with a password, so anyone who can use your computer account can read it.
 
@@ -54,7 +55,8 @@ It has been tested on its own practice form and on small test pages. It hasn't b
 
 Other limits right now:
 
-- It reads scanned resumes badly, because they're pictures.
+- It hasn't been tried on Windows or a Mac yet.
+- It can't read scanned resumes, because they're pictures. Use the Word version or paste the text.
 - It matches your details to a job ad by comparing words. It can miss things, and it can pair things that don't belong together.
 - It knows fourteen countries by name for work rights questions.
 - The Spanish screens are a rough first draft, and part of the app is still in English.

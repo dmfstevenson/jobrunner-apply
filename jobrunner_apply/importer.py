@@ -3,14 +3,15 @@ import io
 import re
 
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
-PHONE = re.compile(r"(?<![\w/])\+?\(?\d[\d\s().-]{7,17}\d(?![\w/])")
+PHONE = re.compile(r"(?<![\w/])\+?\(?\d[\d ().-]{7,17}\d(?![\w/])")
 LINK = re.compile(r"(?:https?://)?(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:/[^\s|,]*)?", re.I)
 MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+"
-WHEN = r"(?:%s|\d{1,2}/)?(?:19|20)\d\d" % MONTH
+WHEN = r"(?:(?:%s|\d{1,2}/)?(?:19|20)\d\d|%s'?\d\d)" % (MONTH, MONTH)
 DATES = re.compile(r"\(?\b(%s\s*(?:-|\u2013|\u2014|to)\s*(?:%s|present|now|current|today))\)?" % (WHEN, WHEN), re.I)
+ONE_DATE = re.compile(r"(?:^|[,|(]\s*|\s{2,}|\s[-\u2013]\s)(%s)\)?$" % WHEN, re.I)   # "Cook, Red Pan Cafe, 2019"
 BULLET = re.compile(r"^\s*(?:[\u2022\u25cf\u25aa\u00b7\u2023\uf0b7*]|[-\u2013]\s)\s*")
 HEADS = {
-    "summary": r"(professional )?summary|profile|about( me)?|objective|career (summary|objective)",
+    "summary": r"(professional )?summary|profile|about( me)?|objective|career (summary|objective|overview|profile)|personal statement|overview",
     "jobs": r"(work|professional|employment|career)?\s*(experience|history)|employment|work",
     "skills": r"(key |core |technical )?(skills|competencies|capabilities|strengths)( (and|&) \w+)?",
     "education": r"education( (and|&) \w+)?|qualifications|training|certifications?|licen[cs]es?( (and|&) \w+)?|tickets",
@@ -162,18 +163,21 @@ def parse(text):
             contact.setdefault("website", m.group(0))
     for line in lines[:6]:
         words = line.split()
-        if 2 <= len(words) <= 5 and not re.search(r"[\d@/:]", line) and not heading(line) and "resume" not in line.lower():
+        if 2 <= len(words) <= 5 and not re.search(r"[\d@/:]", line) and not heading(line) and not re.search(r"resume|r\u00e9sum\u00e9|curriculum|vitae", line, re.I):
             contact["name"] = line.title() if line.isupper() else line
             break
 
-    part, job, held = None, None, []
+    part, job, held, out["skipped"] = None, None, [], []
     for line in lines:
         kind = heading(line) if line else None
         if kind:
+            if job:
+                job["points"] += [{"text": x, "ok": False} for x in held]
             part, job, held = kind, None, []
+            if kind == "other":
+                out["skipped"].append(line.strip(":#* ").capitalize())
             continue
         if not line or part in (None, "other"):
-            held = [] if not line else held
             continue
         plain = BULLET.sub("", line).strip()
         if part == "summary":
@@ -184,14 +188,20 @@ def parse(text):
         elif part == "education":
             out["education"].append(plain)
         elif part == "jobs":
-            dates = DATES.search(line)
+            dates = DATES.search(line) or (ONE_DATE.search(line) if len(line) < 90 else None)
             if dates and not BULLET.match(line):
                 rest = (line[:dates.start()] + " " + line[dates.end():]).strip(" ,|-\u2013\u2014\u00b7")
                 title, company = split_role(rest) if rest else ("", "")
                 if held and not rest:
-                    title, company = split_role(held[0]) if len(held) == 1 else (held[0], held[1])
-                elif held and not company:
-                    title, company = held[0], title
+                    use = held[-2:] if len(held) == 1 or not job or len(held[-2]) < 60 else held[-1:]
+                    title, company = split_role(use[0]) if len(use) == 1 else (use[0], use[1])
+                elif held and not company and not job:
+                    use = held[-1:]
+                    title, company = use[0], title
+                else:
+                    use = []
+                if job:   # lines without a bullet that came before this job belong to the last one
+                    job["points"] += [{"text": x, "ok": False} for x in held[:len(held) - len(use)]]
                 job = {"title": title, "company": company, "dates": dates.group(1), "points": [], "open": not company}
                 out["jobs"].append(job)
                 held = []
@@ -204,6 +214,8 @@ def parse(text):
                 job["points"].append({"text": plain, "ok": False})
             else:
                 held.append(plain)
+    if job:
+        job["points"] += [{"text": x, "ok": False} for x in held]
     for job in out["jobs"]:
         job.pop("open", None)
     out["skills"] = list(dict.fromkeys(out["skills"]))[:60]

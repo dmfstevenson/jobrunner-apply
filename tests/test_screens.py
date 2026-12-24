@@ -32,7 +32,7 @@ class Screens(unittest.TestCase):
             page.wait_for_selector(".split")
             for button in page.get_by_role("button", name="All of these are right").all():
                 button.click()
-            page.get_by_role("button", name="Everything I ticked is true").click()
+            page.get_by_role("button", name="Everything here is right").click()
             page.get_by_role("heading", name="Questions most forms ask").wait_for()
             for number in range(page.locator("#steps button").count()):
                 page.locator("#steps button").nth(number).click()

@@ -1,6 +1,6 @@
 'use strict';
 const at = id => document.getElementById(id);
-const OFF = /(^|\.)(linkedin|indeed|seek|jobstreet|jobsdb)\.[a-z.]+$|^my\.greenhouse\.io$/;
+const OFF = /(^|\.)(linkedin|indeed|seek|jobstreet|jobsdb)\.[a-z.]+$|^lnkd\.in$|^my\.greenhouse\.(io|com)$/;
 
 function tell(...lines) { at('out').replaceChildren(...lines.map(t => { const p = document.createElement('p'); p.textContent = t; return p; })); }
 
@@ -30,7 +30,7 @@ async function fill() {
   const [{ result: rows }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['fields.js'] });
   if (!rows.length) return tell("We couldn't find any questions here. If the form sits inside another page, open it on its own first.");
   let reply;
-  try { reply = await fetch(`http://127.0.0.1:${port}/do/button`, { method: 'POST', headers: { 'X-Key': key }, body: JSON.stringify({ url: tab.url, rows: rows.map(({ label, kind, value, options }) => ({ label, kind, value: value ? 'yes' : '', options })) }) }); }
+  try { reply = await fetch(`http://127.0.0.1:${port}/do/button`, { method: 'POST', headers: { 'X-Key': key }, body: JSON.stringify({ url: tab.url, rows: rows.map(({ label, section, kind, value, options }) => ({ label, section, kind, value: value ? 'yes' : '', options })) }) }); }
   catch { return tell("We can't reach the app. Start jobrunner-apply, then try again."); }
   const plan = await reply.json();
   if (reply.status === 403) { await chrome.storage.local.remove('code'); show(); return tell("That code didn't work. Copy it from the app again."); }

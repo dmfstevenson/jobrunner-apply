@@ -19,8 +19,8 @@ FLAGS = [
     ("Place", "The ad says where you need to be.", r"\bon-?site\b|\bhybrid\b|days? (?:a|per) week in|in (?:the|our) office|\brelocat"),
     ("Hours", "The ad mentions shifts, nights, weekends or being on call.", r"\bshifts?\b|night|weekend|on[- ]call|overtime|rotat"),
     ("Licence", "The ad asks for a licence, ticket or certificate.", r"licen[cs]e|\bticket\b|certifi"),
-    ("Could be a scam", "Real employers don't ask for this before they hire you. Look the company up and be careful.",
-     r"(?:pay|send|transfer|deposit)[^.]{0,40}\b(?:fee|training|registration|starter kit|equipment)\b|\b(?:whatsapp|telegram|signal app)\b|gift cards?|\b(?:bitcoin|crypto wallet)\b|bank (?:details|account)[^.]{0,40}(?:before|apply|application)|no interview"),
+    ("Could be a scam", "This can be a sign of a scam. Look the company up before you share anything.",
+     r"(?<!we )(?<!we'll )(?<!we will )\b(?:pay|send|transfer|deposit)\b[^.]{0,40}\b(?:fee|starter kit)\b|\b(?:whatsapp|telegram|signal app)\b|gift cards?|\b(?:bitcoin|crypto wallet)\b|bank (?:details|account)[^.]{0,40}(?:before|apply|application)|no interview"),
     ("Pay", "The ad mentions pay.", r"[$\u00a3\u20ac]\s?\d|salary|per hour|hourly rate"),
 ]
 STOCK = [
@@ -97,6 +97,12 @@ def check_letter(text, profile, ad=""):
             notes.append("\u201c%s\u201d is in the job ad but not in your details. Fine if you're talking about their job, not yours." % shown)
         else:
             problems.append("\u201c%s\u201d isn't in your details. Add it there if it's true, or take it out." % shown)
+    for m in re.finditer(r"\b(?:degree|bachelor\w*|master'?s|diploma|certificate|certified|licen[cs]ed?|qualified|apprentice\w*)\b", text, re.I):
+        if not re.search(r"\b%s" % re.escape(m.group(0)[:6]), known, re.I):
+            problems.append("\u201c%s\u201d: we couldn't find that qualification in your details. Add it there if you have it, or take it out." % m.group(0))
+    spelled = sorted({m.group(0).lower() for m in re.finditer(r"\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundreds?|thousands?|millions?|dozens?)\b", text, re.I)} - set(re.findall(r"[a-z]+", known.lower())))
+    if spelled:
+        notes.append("We can't check numbers written as words. Make sure these are right: %s." % ", ".join(spelled))
     for m in re.finditer(r"\[[^\]\n]{0,60}\]", text):
         problems.append("There's still a gap to fill in: %s" % m.group(0))
     for pattern, why in STOCK:

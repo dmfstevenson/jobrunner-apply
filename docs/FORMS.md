@@ -1,6 +1,6 @@
 # How job forms behave
 
-Things we learned from filling in a lot of them. Useful if you're working on the code, or just stuck on a form.
+Things that often go wrong on job forms, and what to do. Useful if you're working on the code, or just stuck on a form.
 
 **Lists that look like text boxes.** Many forms use a box you type into, then make you pick from a list. If you type and move on, the form throws your answer away. Always pick from the list, and look for the answer staying put.
 

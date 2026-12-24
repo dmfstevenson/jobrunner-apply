@@ -18,8 +18,8 @@ FIELDS = (HERE / "fields.js").read_text(encoding="utf-8")
 CAPTCHA = re.compile(r"challenges\.cloudflare\.com|hcaptcha\.com/captcha|recaptcha/(?:api2|enterprise)/bframe")
 # These sites' own rules restrict automated tools. We never touch their pages; the app shows copy buttons instead. See docs/SITES.md.
 OFF_LIMITS = [
-    (r"(?:^|\.)linkedin\.[a-z.]+$", "LinkedIn"), (r"(?:^|\.)indeed\.[a-z.]+$", "Indeed"),
-    (r"(?:^|\.)(?:seek|jobstreet|jobsdb)\.[a-z.]+$", "SEEK"), (r"^my\.greenhouse\.io$", "MyGreenhouse accounts"),
+    (r"(?:^|\.)linkedin\.[a-z.]+$|^lnkd\.in$", "LinkedIn"), (r"(?:^|\.)indeed\.[a-z.]+$", "Indeed"),
+    (r"(?:^|\.)(?:seek|jobstreet|jobsdb)\.[a-z.]+$", "SEEK"), (r"^my\.greenhouse\.(?:io|com)$", "MyGreenhouse accounts"),
 ]
 WAIT = 5000
 
@@ -110,22 +110,36 @@ class Window:
             self.page.goto(url, wait_until="domcontentloaded", timeout=45000)
         except Error:
             raise Problem("That page didn't open. Check the address and your internet connection.")
+        name = off_limits(self.page.url)   # a short link can lead somewhere we don't go
+        if name:
+            self.page.goto("about:blank")
+            raise Problem("That link leads to %s, which has rules against tools like this one. Open it in your usual browser and use the copy buttons." % name)
         self.page.bring_to_front()
         return {"title": self.page.title(), "url": self.page.url}
 
     def _closed(self, *_):
         self.context = self.page = None
 
-    def _current(self):
-        """The newest tab still open: job sites often open the form in another one."""
+    def _tabs(self):
+        """The tabs still open, newest first: job sites often open the form in another one."""
         pages = [p for p in self.context.pages if not p.is_closed()] if self.context else []
         if not pages:
             raise Problem("The form window is closed. Open the form again first.")
-        self.page = pages[-1]
-        name = off_limits(self.page.url)
-        if name:
-            raise Problem("This tab is on %s now. We don't touch pages there. Use the copy buttons instead." % name)
-        return self.page
+        allowed = [p for p in reversed(pages) if not off_limits(p.url)]
+        if not allowed:
+            raise Problem("The form window is on %s now. We don't touch pages there. Use the copy buttons instead." % off_limits(pages[-1].url))
+        return allowed
+
+    def _scan_newest(self):
+        """The newest tab that has questions on it, so an open privacy page doesn't get in the way."""
+        tabs = self._tabs()
+        for page in tabs:
+            rows = self._scan(page)
+            if rows:
+                self.page = page
+                return page, rows
+        self.page = tabs[0]
+        return tabs[0], []
 
     def _frames(self, page):
         return [f for f in page.frames if not CAPTCHA.search(f.url or "") and not off_limits(f.url or "") and not (f.url or "").startswith("chrome-extension:")]
@@ -205,9 +219,9 @@ class Window:
         return ""
 
     def _fill(self, resume, letter):
-        page = self._current()
-        profile, rows, extra = store.load(), self._scan(page), ""
-        for row in rows:
+        page, rows = self._scan_newest()
+        profile, extra = store.load(), ""
+        for row, found in zip(rows, answers.decide(rows, profile)):
             row["state"], row["why"], row["remember"], row["asked"] = "blank", "", answers.can_remember(row["label"]), answers.norm(row["label"])
             if row["value"]:
                 row["state"], row["why"] = "already", "This was already filled in, so we left it alone."
@@ -228,7 +242,6 @@ class Window:
                 trouble = self._put(*self.shown[row["key"]], path)
                 row.update(state="problem", why=trouble) if trouble else row.update(state="filled", value=pathlib.Path(path).name, why=source)
                 continue
-            found = answers.answer(row["label"], profile)
             if found["value"] is None:
                 row["state"], row["why"] = "yours" if found["yours"] else "blank", found["why"]
                 continue
@@ -240,11 +253,11 @@ class Window:
         return {"title": page.title(), "url": page.url, "rows": rows, "note": extra}
 
     def _answer(self, key, value):
-        self._current()
-        if key not in self.shown:
+        self._tabs()
+        if key not in self.shown or off_limits(self.shown[key][0].url or ""):
             raise Problem("The page has changed since we read it. Press \u201cFill this page\u201d again.")
         frame, row = self.shown[key]
-        if any(re.search(p, answers.norm(row["label"]), re.I) for p, _ in answers.YOURS):
+        if answers.private(row["label"]):
             raise Problem("Please answer that one in the form itself.")
         trouble = self._put(frame, row, value)
         if trouble:
@@ -252,8 +265,10 @@ class Window:
         return row["label"]
 
     def _read(self):
-        page = self._current()
-        return {"title": page.title(), "url": page.url, "rows": self._scan(page)}
+        page, rows = self._scan_newest()
+        for row in rows:
+            row["private"] = answers.private(row["label"])
+        return {"title": page.title(), "url": page.url, "rows": rows}
 
     def _pdf(self, html, path, paper):
         browser = self._launch(self._playwright().chromium.launch, headless=True)

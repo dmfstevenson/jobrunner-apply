@@ -25,6 +25,8 @@
   };
   const seen = el => { const r = el.getBoundingClientRect(), s = getComputedStyle(el); return r.width > 1 && r.height > 1 && s.visibility !== 'hidden' && s.display !== 'none'; };
   const must = (el, l) => !!(el.required || el.getAttribute('aria-required') === 'true' || /\*\s*$/.test(l));
+  const heads = deep(document, 'h1,h2,h3,h4,h5,h6,legend,[role=heading]').filter(e => text(e));
+  const section = el => { let last = ''; for (const x of heads) if (x.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) last = text(x).slice(0, 120); return last; };
   const groups = new Map(); let n = 0;
   const mark = el => { const k = 'f' + (n++); el.setAttribute('data-jr', k); return k; };
   for (const el of deep(document, 'input, select, textarea, [role=combobox], button[aria-haspopup=listbox]')) {
@@ -33,13 +35,13 @@
     if (el.type === 'radio') {
       const box = el.closest('fieldset,[role=radiogroup]'); const key = el.name || box || el;
       const shown = seen(el) || seen(el.closest('label') || el) || seen(el.parentElement || el); if (!shown) continue;
-      if (!groups.has(key)) { const q = question(el), g = { label: q, kind: 'radio', required: false, value: '', options: [], keys: [], key: 'g' + n }; groups.set(key, g); out.push(g); }
+      if (!groups.has(key)) { const q = question(el), g = { label: q, section: '', kind: 'radio', required: false, value: '', options: [], keys: [], key: 'g' + n }; groups.set(key, g); out.push(g); }
       const g = groups.get(key), t = own(el) || el.value; g.options.push(t); g.keys.push(mark(el)); if (el.checked) g.value = t;
       g.required = g.required || must(el, g.label); continue;
     }
     const shown = seen(el) || el.type === 'file' || (el.type === 'checkbox' && seen(el.closest('label') || el.parentElement || el));
     if (!shown) continue;
-    const l = label(el), f = { label: l, required: must(el, l), key: mark(el), options: [] };
+    const l = label(el), f = { label: l, section: section(el), required: must(el, l), key: mark(el), options: [] };
     if (el.tagName === 'SELECT') { f.kind = 'select'; const o = el.selectedOptions[0]; f.options = [...el.options].filter(x => x.value !== '' && !x.disabled).map(x => x.text.trim()); f.value = o && o.value !== '' && !o.disabled ? o.text.trim() : ''; }
     else if (el.type === 'checkbox') { f.kind = 'checkbox'; f.value = el.checked ? 'Ticked' : ''; }
     else if (el.type === 'file') { f.kind = 'file'; f.value = [...(el.files || [])].map(x => x.name).join(', '); f.hint = (l + ' ' + el.id + ' ' + el.name + ' ' + text(el.closest('fieldset,section,.field,div[id]')).slice(0, 200)); }

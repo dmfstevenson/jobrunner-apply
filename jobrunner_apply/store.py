@@ -32,8 +32,8 @@ def blank():
                     "country": "", "linkedin": "", "website": ""},
         "summary": "", "jobs": [], "skills": [], "education": [],
         "common": {}, "work_countries": [], "remembered": [],
-        "wants": {"titles": "", "places": "", "remote": "any", "pay": "", "fill_pay": False, "avoid": "", "paper": "A4"},
-        "applications": [], "sites": {}, "tracker": "", "helper": False,
+        "wants": {"titles": "", "places": "", "remote": "any", "pay": "", "fill_pay": False, "avoid": "", "paper": "A4", "attach": "new"},
+        "applications": [], "sites": {}, "tracker": "", "helper": False, "own_file": "", "draft": {},
     }
 
 

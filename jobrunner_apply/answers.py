@@ -22,13 +22,16 @@ CONTACT = [
     ("country", r"country(?: of residence)?"), ("linkedin", r"linkedin(?: profile)?(?: url)?"),
     ("website", r"(?:personal |your )?(?:website|portfolio)(?: url)?|website(?: ?/ ?portfolio)?"),
 ]
+# Headings that mean the boxes below may be about another person. Kept narrow: "Store Manager" is usually the job's own title.
+SOMEONE_ELSE = re.compile(r"\breferees?\b|\breferences?\b|\breferr(?:al|ed|er)|emergency|next of kin|\b(?:previous|current|last) employer|(?:employment|work) (?:history|experience)|"
+                          r"^(?:education|schools?|employers?|experience|(?:line |your |current )?(?:manager|supervisor)(?:'?s? (?:name|details|contact.*))?)\W*$|spouse", re.I)
 COMMON = [
-    {"id": "notice", "ask": "How much notice do you have to give?", "eg": "2 weeks", "match": r"notice period|how much notice|current notice"},
-    {"id": "start", "ask": "When could you start?", "eg": "Two weeks after an offer", "match": r"when (?:can|could|would) you (?:be able to )?start|earliest (?:possible )?start|available to start|availability to start"},
-    {"id": "relocate", "ask": "Would you move for a job?", "choices": ["Yes", "No"], "match": r"willing to relocat|open to relocat|able to relocat|consider relocat"},
-    {"id": "driver", "ask": "Do you have a current driver's licence?", "choices": ["Yes", "No"], "match": r"(?:have|hold)[^?]{0,30}driv\w*'?s? licen[cs]e"},
-    {"id": "travel", "ask": "Are you happy to travel for work?", "choices": ["Yes", "No"], "match": r"(?:willing|able|happy) to travel"},
-    {"id": "heard", "ask": "How do you usually find jobs?", "eg": "Company website", "match": r"how did you (?:hear|find|learn)|where did you (?:hear|find|see)"},
+    {"id": "notice", "ask": "How much notice do you have to give?", "eg": "2 weeks", "match": r"(?:what is |what's )?(?:your )?(?:current )?notice period(?: (?:in|at|for) your (?:current|present) (?:role|job|position))?|how much notice (?:do|would|must) you (?:need|have)? ?(?:to )?give"},
+    {"id": "start", "ask": "When could you start?", "eg": "Two weeks after an offer", "match": r"when (?:can|could|would) you (?:be able to |be available to )?start(?: work)?|(?:what is )?(?:your )?earliest (?:possible |available )?start(?:ing)? date|when are you available to start"},
+    {"id": "relocate", "ask": "Would you move for a job?", "choices": ["Yes", "No"], "match": r"(?:are you |would you be )?(?:willing|open|able|prepared) to relocat(?:e|ing)(?: for (?:this|the|a) (?:role|job|position))?"},
+    {"id": "driver", "ask": "Do you have a current driver's licence?", "choices": ["Yes", "No"], "match": r"do you (?:have|hold) an? (?:current |valid |full )*(?:driver'?s?|driving) licen[cs]e"},
+    {"id": "travel", "ask": "Are you happy to travel for work?", "choices": ["Yes", "No"], "match": r"(?:are you )?(?:willing|able|happy) to travel(?: for work)?"},
+    {"id": "heard", "ask": "How do you usually find jobs?", "eg": "Company website", "match": r"how did you (?:hear|find out|learn) about (?:us|this|this (?:job|role|position|opportunity|vacancy)|the (?:job|role|position))|where did you (?:hear about|find|see) (?:us|this (?:job|role|position|vacancy))"},
 ]
 COUNTRIES = {
     "Australia": r"australia", "New Zealand": r"new zealand", "United States": r"united states|\bu\.?s\.?a?\b(?!\w)", "Canada": r"canada",
@@ -68,6 +71,8 @@ def work_rights(label, profile):
         return None
     if can and visa:
         return leave("This asks two things at once, about visas and the right to work. Read it closely and pick the answer yourself.")
+    if re.search(r"citizen|resident|visa holder|unrestricted|restriction|limit|full[- ]?time|permanent|indefinite|\band\b|\bor\b|\bif\b", label, re.I) and not re.search(r"now or in the future", label, re.I):
+        return leave("This asks about more than the right to work. Please answer it yourself.")
     named = countries_in(label)
     if len(named) != 1:
         return leave("This is about the right to work, but it doesn't name one country we recognise. Please answer it yourself.")
@@ -95,6 +100,8 @@ def answer(label, profile):
     if re.search(r"\byears?\b", plain) and re.search(r"experience|how many|how long", plain):
         return leave("We don't guess years of experience. Count it up and type the number you can stand behind.")
     if re.search(r"salary|compensation|remuneration|\bpay\b|hourly rate", plain):
+        if re.search(r"hour|\bday|dai?ly|week|month|\b(?:aud|usd|nzd|cad|gbp|eur|sgd|inr|myr|php)\b|[$\u00a3\u20ac]", plain):
+            return leave("This asks for pay in its own way, by the hour or in a named currency. Please work it out yourself.")
         if re.search(r"current|previous|last|present", plain):
             return leave("We never fill in what you earn now.")
         wants = profile["wants"]
@@ -107,14 +114,35 @@ def answer(label, profile):
         if re.fullmatch(pattern, plain, re.I):
             return give(values[key], "Your contact details") if values.get(key) else leave("This isn't in your contact details yet.")
     for item in COMMON:
-        if re.search(item["match"], plain, re.I):
+        if re.fullmatch(item["match"], plain.replace("\u2019", "'"), re.I):
             saved = profile["common"].get(item["id"])
             return give(saved, "Your answer to \u201c%s\u201d" % item["ask"]) if saved else leave("You haven't answered this one in Common questions.")
     return leave("We don't have an answer for this, so we left it blank.")
 
 
+def private(label):
+    return any(re.search(p, norm(label), re.I) for p, _ in YOURS)
+
+
 def can_remember(label):
-    return not PER_JOB.search(label) and not any(re.search(p, norm(label), re.I) for p, _ in YOURS)
+    return not PER_JOB.search(label) and not private(label)
+
+
+def decide(rows, profile):
+    """answer() for a whole page. Someone else's name and phone number often sit under a heading like Referee."""
+    out, used = [], set()
+    for row in rows:
+        found = answer(row["label"], profile)
+        plain, about = norm(row["label"]), row.get("section") or ""
+        kind = next((k for k, p in CONTACT if re.fullmatch(p, plain, re.I)), None)
+        if kind and found["value"] is not None:
+            if SOMEONE_ELSE.search(about):
+                found = leave("This is under \u201c%s\u201d, so it may not be about you. Please fill it in yourself." % about[:60])
+            elif kind in used and not re.match(r"confirm|re-?enter", plain):
+                found = leave("The form asks for this twice, and the second one may not be about you. Please fill it in yourself.")
+            used.add(kind)
+        out.append(found)
+    return out
 
 
 def pick(options, want):
