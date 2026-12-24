@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+build/
+dist/
+# Your own details never belong in this folder. These lines are a safety net.
+profile.json
+*.pdf
+*.docx

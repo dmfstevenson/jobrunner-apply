@@ -1,0 +1,236 @@
+"""Run with: python -m unittest discover tests"""
+import base64
+import json
+import os
+import pathlib
+import re
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+
+HOME = tempfile.TemporaryDirectory()
+os.environ["JOBRUNNER_DATA"] = HOME.name
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from jobrunner_apply import answers, check, form, importer, server, store  # noqa: E402
+
+SAMPLE = (ROOT / "jobrunner_apply/web/sample.txt").read_text(encoding="utf-8")
+
+
+def person(**more):
+    p = store.blank()
+    found = importer.parse(SAMPLE)
+    p["contact"].update(found.pop("contact"))
+    p.update(found)
+    for job in p["jobs"]:
+        for point in job["points"]:
+            point["ok"] = True
+    p.update(confirmed=True, work_countries=["Australia"], **more)
+    p["common"] = {"notice": "2 weeks", "driver": "Yes"}
+    return p
+
+
+class Importing(unittest.TestCase):
+    def test_sample(self):
+        p = importer.parse(SAMPLE)
+        self.assertEqual(p["contact"]["name"], "Robin Hale")
+        self.assertEqual(p["contact"]["phone"], "0491 570 006")
+        self.assertEqual([(j["title"], j["company"], len(j["points"])) for j in p["jobs"]],
+                         [("Warehouse Team Leader", "Harbour Lane Foods", 3), ("Storeperson", "Pine & Bolt Hardware", 2)])
+        self.assertFalse(any(x["ok"] for j in p["jobs"] for x in j["points"]), "nothing is true until the person ticks it")
+
+    def test_title_and_company_on_their_own_lines(self):
+        p = importer.parse("Robin Hale\n\nWork History\nDriver\nBlue Van Co\nJan 2019 to Dec 2020\n- Drove a van\n\nCook | Red Pan Cafe | 2017 - 2018\n- Cooked\n")
+        self.assertEqual([(j["title"], j["company"]) for j in p["jobs"]], [("Driver", "Blue Van Co"), ("Cook", "Red Pan Cafe")])
+
+    def test_linkedin_pdf(self):
+        text = """Contact
+robin.hale@example.com
+www.linkedin.com/in/robin-
+hale-example (LinkedIn)
+Top Skills
+Stock control
+Forklift safety
+Rostering
+Robin Hale
+Warehouse Team Leader
+Ballarat, Victoria, Australia
+Summary
+I like a tidy warehouse.
+Experience
+Harbour Lane Foods
+Warehouse Team Leader
+March 2022 - Present (4 years)
+Ballarat, Victoria, Australia
+Lead a crew of 8.
+Quick Post Couriers
+3 years
+Depot Lead
+January 2019 - January 2020 (1 year)
+Ran the late sort.
+Driver
+January 2017 - January 2019 (2 years)
+Page 1 of 1"""
+        p = importer.parse(text)
+        self.assertEqual([(j["title"], j["company"], len(j["points"])) for j in p["jobs"]],
+                         [("Warehouse Team Leader", "Harbour Lane Foods", 1), ("Depot Lead", "Quick Post Couriers", 1), ("Driver", "Quick Post Couriers", 0)])
+        self.assertEqual(p["contact"]["linkedin"], "www.linkedin.com/in/robin-hale-example")
+        mine = person()
+        self.assertEqual(importer.merge(mine, p), 2)
+        self.assertEqual(mine["contact"]["name"], "Robin Hale")
+
+
+class Answering(unittest.TestCase):
+    def says(self, label, **more):
+        return answers.answer(label, person(**more))["value"]
+
+    def test_contact(self):
+        self.assertEqual(self.says("First name *"), "Robin")
+        self.assertEqual(self.says("Last Name"), "Hale")
+        self.assertIsNone(self.says("Referee's name"))
+        self.assertIsNone(self.says("Emergency contact phone"))
+
+    def test_work_rights_need_a_named_country(self):
+        self.assertEqual(self.says("Are you legally authorised to work in Australia?"), "Yes")
+        self.assertEqual(self.says("Will you require visa sponsorship to work in Australia?"), "No")
+        for label in ("Are you legally authorised to work in Canada?", "Are you authorised to work in this country?", "Can you work in Australia without visa sponsorship?",
+                      "Are you legally authorised to work for us?", "Do you have a visa for Australia?"):
+            self.assertIsNone(self.says(label), label)
+
+    def test_never_guesses(self):
+        for label in ("How many years of forklift experience do you have?", "Have you ever been convicted of a crime?", "Gender", "Do you have a disability?", "I agree to the terms",
+                      "Current salary", "Expected salary", "Are you bound by a non-compete?", "Passport number", "Password", "Date of birth", "Why do you want to work here?", ""):
+            self.assertIsNone(self.says(label), label)
+
+    def test_saved_answers_never_cover_per_job_questions(self):
+        saved = [{"question": "Do you need sponsorship?", "answer": "No"}, {"question": "Favourite tool", "answer": "Tape gun"}]
+        self.assertIsNone(self.says("Do you need sponsorship?", remembered=saved))
+        self.assertEqual(self.says("Favourite tool *", remembered=saved), "Tape gun")
+        self.assertFalse(answers.can_remember("Have you ever been convicted?"))
+
+    def test_options(self):
+        self.assertEqual(answers.pick(["Yes, I do", "No"], "Yes"), "Yes, I do")
+        self.assertIsNone(answers.pick(["Yes, now", "Yes, later", "No"], "Yes"))
+        self.assertIsNone(answers.pick(["Not sure", "Yes"], "No"))
+
+
+class Checking(unittest.TestCase):
+    def test_figures_match_whole_numbers(self):
+        self.assertFalse(check.check_letter("I packed 1200 orders and cut mistakes to 1 percent.", person())["problems"])
+        for wrong in ("I led 80 people.", "I packed 200 orders.", "I led 12 people."):
+            self.assertTrue(check.check_letter(wrong, person())["problems"], wrong)
+
+    def test_stock_phrases_and_gaps(self):
+        found = check.check_letter("I would welcome a chat. I have a proven track record. [why]", person())
+        self.assertEqual((len(found["problems"]), len(found["notes"])), (1, 2))
+
+    def test_ad(self):
+        ad = "Storeperson\n\u2022 Forklift licence required\n\u2022 Stock control experience\nPay a registration fee of $50 by WhatsApp\n"
+        found = check.read_ad(ad, person())
+        self.assertIn("Could be a scam", [f["name"] for f in found["flags"]])
+        self.assertEqual({a["text"]: bool(a["close"]) for a in found["asks"]}["Forklift licence required"], False)
+        self.assertTrue({a["text"]: bool(a["close"]) for a in found["asks"]}["Stock control experience"])
+
+
+class Sites(unittest.TestCase):
+    def test_off_limits(self):
+        for url in ("https://www.linkedin.com/jobs/1", "https://au.indeed.com/x", "https://au.seek.com/job/1", "https://www.seek.com.au/job/1", "https://my.greenhouse.io/"):
+            self.assertTrue(form.off_limits(url), url)
+        for url in ("https://boards.greenhouse.io/x", "https://careers.example.com/?from=linkedin.com", "https://notlinkedin.com", "https://seekers.example.com"):
+            self.assertIsNone(form.off_limits(url), url)
+
+    def test_there_is_no_submit_code(self):
+        code = (ROOT / "jobrunner_apply/form.py").read_text(encoding="utf-8").split('"""', 2)[2]
+        self.assertNotRegex(code, r"(?i)requestSubmit|\.submit\(|press\(\"Enter|keyboard|mouse")
+        self.assertEqual(len(re.findall(r"\.click\(", code)), 2, "only a list and one of its choices are ever clicked")
+
+
+class Extras(unittest.TestCase):
+    def test_button_reads_forms_the_same_way(self):
+        sys.path.insert(0, str(ROOT / "tools"))
+        import make_extension
+        self.assertEqual((ROOT / "extension/fields.js").read_text(encoding="utf-8"), make_extension.made(), "run tools/make_extension.py")
+        self.assertNotRegex((ROOT / "extension/popup.js").read_text(encoding="utf-8"), r"requestSubmit|\.submit\(|Enter")
+
+    def test_translations_match_real_sentences(self):
+        words = re.sub(r"\\u([0-9a-f]{4})", lambda m: chr(int(m.group(1), 16)), (ROOT / "jobrunner_apply/web/app.js").read_text(encoding="utf-8")).replace("\\'", "'")
+        for file in (ROOT / "jobrunner_apply/web/lang").glob("*.json"):
+            for english in json.loads(file.read_text(encoding="utf-8")):
+                self.assertIn(english, words, file.name)
+
+
+class WholeThing(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app, cls.server = server.start(0, headless=True)
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+
+    def post(self, what, data=None, token=None, host=None):
+        r = urllib.request.Request("http://127.0.0.1:%d/do/%s" % (self.app.port, what), json.dumps(data or {}).encode(), {"X-Token": self.app.token if token is None else token})
+        if host:
+            r.add_header("Host", host)
+        return json.load(urllib.request.urlopen(r))
+
+    def test_other_websites_are_refused(self):
+        for bad in ({"token": "wrong"}, {"host": "evil.example"}):
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                self.post("get", **bad)
+            self.assertEqual(e.exception.code, 403)
+
+    def test_practice_form_from_start_to_finish(self):
+        self.post("import_resume", {"name": "r.txt", "file": base64.b64encode(SAMPLE.encode()).decode()})
+        with self.assertRaises(urllib.error.HTTPError):
+            self.post("fill")   # nothing is filled until the person has checked their details
+        p = person()
+        p["contact"]["country"] = "Australia"
+        self.post("save", {k: p[k] for k in ("contact", "jobs", "common", "work_countries", "confirmed")})
+        resume = self.post("resume")["files"][0]
+        self.assertTrue((store.files() / resume).read_bytes().startswith(b"%PDF"))
+        self.post("open_form", {"url": "", "practice": True})
+        found = self.post("fill", {"resume": resume})
+        rows = {r["label"]: r for r in found["rows"]}
+        get = lambda words: next(r for label, r in rows.items() if words in label)
+        for words, value in (("First name", "Robin"), ("Last name", "Hale"), ("Email", "robin.hale@example.com"), ("Country", "Australia"), ("authorised", "Yes"), ("visa", "No"), ("notice", "2 weeks"), ("driver", "Yes")):
+            self.assertEqual((get(words)["state"], get(words)["value"]), ("filled", value), words)
+        self.assertEqual(get("Resume")["state"], "filled")
+        self.assertEqual(get("forklift")["state"], "blank")
+        self.assertEqual((get("Gender")["state"], get("I declare")["state"]), ("yours", "yours"))
+        with self.assertRaises(urllib.error.HTTPError):
+            self.post("answer", {"key": get("Gender")["key"], "value": "Woman"})
+        self.post("answer", {"key": get("forklift")["key"], "value": "0"})
+        now = {r["label"]: r["value"] for r in self.post("read_form")["rows"]}
+        self.assertEqual(next(v for k, v in now.items() if "forklift" in k), "0")
+        self.assertEqual(next(v for k, v in now.items() if "authorised" in k), "Yes")
+        self.assertEqual(next(v for k, v in now.items() if "visa" in k), "No")
+        self.assertEqual(next(v for k, v in now.items() if "I declare" in k), "")
+        self.assertIsNone(self.app.window.do(lambda: self.app.window.page.evaluate("document.body.dataset.submitted || null")), "the form was never sent")
+        self.post("record", {"company": "Little Creek", "role": "Storeperson", "url": "https://x.example/1", "rows": self.post("read_form")["rows"]})
+        self.assertEqual(self.post("applied_before", {"company": "little creek", "role": "Store person"})["before"]["status"], "Sent")
+        self.app.window.do(lambda: self.app.window.page.reload())
+        with self.assertRaises(urllib.error.HTTPError):
+            self.post("button", {"url": "https://x.example", "rows": []}, token="wrong")
+        r = urllib.request.Request("http://127.0.0.1:%d/do/button" % self.app.port, json.dumps({"url": "https://jobs.example.com/1", "rows": [
+            {"label": "Email", "kind": "text", "value": "", "options": []}, {"label": "Gender", "kind": "select", "value": "", "options": ["Woman"]}]}).encode(), {"X-Key": store.key()})
+        self.assertEqual([x["state"] for x in json.load(urllib.request.urlopen(r))["rows"]], ["filled", "yours"])
+        with self.assertRaises(urllib.error.HTTPError):
+            self.post("get", token=store.key())   # the button's code opens nothing else
+        self.post("record", {"company": "=1+1", "role": "Trap", "url": "", "rows": []})
+        sheet = base64.b64decode(self.post("file", {"name": self.post("spreadsheet")["files"][0]})["file"]).decode("utf-8-sig")
+        self.assertIn("'=1+1", sheet)
+        saved = self.post("backup")["files"][0]
+        self.post("restore", {"file": self.post("file", {"name": saved})["file"]})
+        self.app.window.do(lambda: self.app.window.context.close())
+        self.post("delete_everything", {"sure": "delete"})
+        self.assertFalse((store.folder() / "profile.json").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

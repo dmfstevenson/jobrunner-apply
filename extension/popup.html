@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><style>
+body{font:15px/1.45 "Segoe UI",system-ui,sans-serif;width:300px;margin:0;padding:16px;color:#17233a;background:#fff}
+h1{font-size:16px;margin:0 0 10px}p{margin:0 0 10px}button{font:inherit;font-weight:600;padding:9px 16px;border-radius:7px;border:0;background:#17233a;color:#fff;cursor:pointer}
+input{font:inherit;width:100%;box-sizing:border-box;padding:8px;margin:4px 0 10px;border:1px solid #c5ccda;border-radius:6px}[hidden]{display:none}ul{margin:0 0 10px;padding-left:18px}b{background:#ffe45c;padding:0 4px}
+</style></head><body>
+<h1>Fill this job form</h1>
+<div id="setup" hidden><label>Paste the code from the app. It's under “Your files”.<input id="code" type="password" autocomplete="off"></label><button id="keep">Save the code</button></div>
+<div id="use" hidden><p>We'll fill in what you've already told us. You check it and press Submit.</p><button id="fill">Fill this page</button></div>
+<div id="out" role="status"></div>
+<script src="popup.js"></script>
+</body></html>

@@ -1,0 +1,109 @@
+"""Where a person's details are kept: one folder on their own computer, outside this project."""
+import hashlib
+import json
+import os
+import pathlib
+import secrets
+import shutil
+import sys
+import threading
+
+LOCK = threading.RLock()
+
+
+def folder():
+    chosen = os.environ.get("JOBRUNNER_DATA")
+    if chosen:
+        base = pathlib.Path(chosen)
+    elif sys.platform == "win32":
+        base = pathlib.Path(os.environ.get("APPDATA", pathlib.Path.home())) / "jobrunner-apply"
+    elif sys.platform == "darwin":
+        base = pathlib.Path.home() / "Library" / "Application Support" / "jobrunner-apply"
+    else:
+        base = pathlib.Path(os.environ.get("XDG_DATA_HOME") or pathlib.Path.home() / ".local/share") / "jobrunner-apply"
+    base.mkdir(parents=True, exist_ok=True, mode=0o700)
+    return base
+
+
+def blank():
+    return {
+        "version": 1, "sample": False, "confirmed": False, "resume_text": "",
+        "contact": {"name": "", "email": "", "phone": "", "address": "", "city": "", "state": "", "postcode": "",
+                    "country": "", "linkedin": "", "website": ""},
+        "summary": "", "jobs": [], "skills": [], "education": [],
+        "common": {}, "work_countries": [], "remembered": [],
+        "wants": {"titles": "", "places": "", "remote": "any", "pay": "", "fill_pay": False, "avoid": "", "paper": "A4"},
+        "applications": [], "sites": {}, "tracker": "",
+    }
+
+
+def load():
+    with LOCK:
+        path = folder() / "profile.json"
+        data = blank()
+        if path.exists():
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            for key, value in saved.items():
+                if isinstance(value, dict) and isinstance(data.get(key), dict):
+                    data[key].update(value)
+                else:
+                    data[key] = value
+        return data
+
+
+def save(data):
+    with LOCK:
+        path = folder() / "profile.json"
+        temp = path.with_suffix(".tmp")
+        temp.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+        if os.name == "posix":
+            temp.chmod(0o600)
+        temp.replace(path)
+
+
+def key():
+    """The code that lets the browser button talk to this app. Made once, kept in the same private folder."""
+    path = folder() / "button-key.txt"
+    if not path.exists():
+        path.touch(mode=0o600)
+        path.write_text(secrets.token_urlsafe(24), encoding="utf-8")
+    return path.read_text(encoding="utf-8").strip()
+
+
+def files():
+    path = folder() / "files"
+    path.mkdir(exist_ok=True)
+    return path
+
+
+def delete_everything():
+    """Remove only what this program made, never the whole folder a person may have pointed it at."""
+    with LOCK:
+        base = folder()
+        for name in ("profile.json", "profile.tmp", "button-key.txt"):
+            (base / name).unlink(missing_ok=True)
+        for name in ("files", "browser"):
+            shutil.rmtree(base / name, ignore_errors=True)
+
+
+def resume_version(profile):
+    """Changes whenever something on the resume changes, so the app can tell which job sites have an old one."""
+    parts = [profile["contact"], profile["summary"], profile["skills"], profile["education"],
+             [[j.get("title"), j.get("company"), j.get("dates"), [p["text"] for p in j.get("points", []) if p.get("ok")]] for j in profile["jobs"]]]
+    return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()[:12]
+
+
+def facts(profile):
+    """Every line the person has said is true, with where it came from."""
+    out = []
+    for job in profile["jobs"]:
+        where = job.get("company") or job.get("title") or "your resume"
+        head = ", ".join(x for x in (job.get("title"), job.get("company"), job.get("dates")) if x)
+        if head:
+            out.append({"text": head, "from": where})
+        out += [{"text": p["text"], "from": where} for p in job.get("points", []) if p.get("ok")]
+    out += [{"text": s, "from": "your skills"} for s in profile["skills"]]
+    out += [{"text": s, "from": "your education"} for s in profile["education"]]
+    if profile["summary"]:
+        out.append({"text": profile["summary"], "from": "your summary"})
+    return out

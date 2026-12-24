@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "jobrunner-apply button",
+  "version": "0.1.0",
+  "description": "Fills in the job form in the tab you have open, using the jobrunner-apply app on your own computer.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Fill this job form"
+  }
+}

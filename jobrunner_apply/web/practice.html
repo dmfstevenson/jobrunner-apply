@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Practice form: Storeperson</title><link rel="icon" href="data:,">
+<style>body{font:16px/1.5 Georgia,serif;margin:0;background:#f3efe9;color:#2b2420}main{max-width:640px;margin:0 auto;padding:36px 20px 80px}h1{margin:0}.bar{background:#ffe45c;padding:8px 20px;font-family:system-ui,sans-serif}label,legend{display:block;font-weight:bold;margin-top:20px}fieldset{border:0;padding:0;margin:0}fieldset label,label.tick{font-weight:normal;margin-top:6px}input:not([type=radio],[type=checkbox]),select,textarea{font:inherit;width:100%;padding:9px;box-sizing:border-box;border:1px solid #9d8f84;border-radius:4px;background:#fff}button.go{margin-top:28px;font:inherit;font-weight:bold;padding:12px 26px;background:#7a2e1d;color:#fff;border:0;border-radius:4px}ul[role=listbox]{list-style:none;margin:0;padding:0;border:1px solid #9d8f84;background:#fff}[role=option]{padding:8px}[role=option]:hover{background:#f3efe9}</style></head>
+<body>
+<div class="bar">This is a practice form for a made-up company. Nothing gets sent.</div>
+<main><p>Little Creek Bakery Supplies</p><h1>Storeperson</h1>
+<form id="form" novalidate>
+<label for="a1">First name *</label><input id="a1" required>
+<label for="a2">Last name *</label><input id="a2" required>
+<label for="a3">Email *</label><input id="a3" type="email" required>
+<label for="a4">Phone</label><input id="a4" type="tel">
+<label for="a5">Country</label><input id="a5" role="combobox" aria-expanded="false" autocomplete="off"><ul role="listbox" id="countries" hidden></ul>
+<label for="a6">Resume *</label><input id="a6" name="resume" type="file" required>
+<fieldset><legend>Are you legally authorised to work in <span class="where">Australia</span>? *</legend><label><input type="radio" name="right" value="1" required> Yes</label><label><input type="radio" name="right" value="0"> No</label></fieldset>
+<fieldset><legend>Will you need a visa sponsored to work in <span class="where">Australia</span>?</legend><label><input type="radio" name="visa" value="1"> Yes</label><label><input type="radio" name="visa" value="0"> No</label></fieldset>
+<label for="a7">What is your notice period?</label><input id="a7">
+<label for="a8">Do you have a current driver's licence?</label><select id="a8"><option value="">Select</option><option>Yes</option><option>No</option></select>
+<label for="a9">How many years of forklift experience do you have? *</label><input id="a9" required>
+<label for="a10">Gender</label><select id="a10"><option value="">Select</option><option>Woman</option><option>Man</option><option>Another answer</option><option>I'd rather not say</option></select>
+<label class="tick"><input type="checkbox" id="a11" required> I declare that everything in this form is true *</label>
+<button class="go">Submit</button>
+</form></main>
+<script src="/practice.js"></script>
+</body></html>
