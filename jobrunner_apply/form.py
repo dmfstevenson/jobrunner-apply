@@ -124,6 +124,18 @@ class Window:
     def _closed(self, *_):
         self.context = self.page = None
 
+    def _still_open(self):
+        # Closing the window is only noticed when we next talk to it, so ask.
+        try:
+            pages = self.context.pages if self.context else []
+            for page in pages:
+                page.title()
+            if self.context and not self.context.pages:
+                self.context.close()
+        except Exception:
+            self.context = self.page = None
+        return self.context is not None
+
     def _tabs(self):
         """The tabs still open, newest first: job sites often open the form in another one."""
         pages = [p for p in self.context.pages if not p.is_closed()] if self.context else []
@@ -236,7 +248,7 @@ class Window:
         before = [r["label"] for r in rows]
         profile, extra = store.load(), ""
         for row, found in zip(rows, answers.decide(rows, profile)):
-            row["state"], row["why"], row["remember"], row["asked"] = "blank", "", answers.can_remember(row["label"]), answers.norm(row["label"])
+            row["state"], row["why"], row["remember"], row["asked"] = "blank", "", answers.can_remember(row["label"]) and answers.keep(row, " "), answers.norm(row["label"])
             if row["value"]:
                 row["state"], row["why"] = "already", "This was already filled in, so we left it alone."
                 continue
@@ -283,7 +295,7 @@ class Window:
         trouble = self._put(frame, row, value)
         if trouble:
             raise Problem(trouble)
-        return row["label"]
+        return row
 
     def _read(self):
         page, rows = self._scan_newest()
@@ -309,6 +321,9 @@ class Window:
 
     def answer(self, key, value, label):
         return self.do(self._answer, key, value, label)
+
+    def still_open(self):
+        return self.thread is not None and self.do(self._still_open)
 
     def read(self):
         return self.do(self._read)

@@ -65,6 +65,8 @@ class App:
                     profile["contact"][key] = value
             for key in ("summary", "jobs", "skills", "education", "resume_text"):
                 profile[key] = found[key]
+        if not ask.get("add"):
+            profile["own_file"] = ""   # the old file no longer matches these details
         if ask.get("file") and not ask.get("add") and ask["name"].lower().endswith((".pdf", ".docx")):
             profile["own_file"] = re.sub(r"[^\w .()-]+", "_", pathlib.Path(ask["name"]).name)
             (store.files() / profile["own_file"]).write_bytes(base64.b64decode(ask["file"]))
@@ -151,8 +153,9 @@ class App:
         if not store.load()["confirmed"]:
             raise Problem("Check your details first. We only use lines you've said are right.")
         base = store.files()
-        if store.load()["wants"]["attach"] == "own" and store.load()["own_file"] and "resume" in ask:
-            ask = {**ask, "resume": store.load()["own_file"]}
+        own = store.load()["own_file"]
+        if store.load()["wants"]["attach"] == "own" and own and (base / own).exists() and "resume" in ask:
+            ask = {**ask, "resume": own}
         paths = [str(base / pathlib.Path(ask[k]).name) if ask.get(k) and (base / pathlib.Path(ask[k]).name).exists() else None for k in ("resume", "letter")]
         found = self.window.fill(*paths, only=only)
         self.sites.add(urlsplit(found["url"]).netloc)
@@ -223,8 +226,9 @@ class App:
         value = str(ask["value"]).strip()
         if not value:
             raise Problem("Type an answer first.")
-        question = self.window.answer(ask["key"], value, str(ask.get("label", "")))
-        if ask.get("remember") and answers.can_remember(question):
+        row = self.window.answer(ask["key"], value, str(ask.get("label", "")))
+        question = row["label"]
+        if ask.get("remember") and answers.can_remember(question) and answers.keep(row, " "):
             profile = store.load()
             profile["remembered"] = [r for r in profile["remembered"] if answers.norm(r["question"]) != answers.norm(question)] + [{"question": question, "answer": value}]
             store.save(profile)
@@ -237,7 +241,7 @@ class App:
         """Keep a copy of what was on the form, read from the page itself."""
         profile = store.load()
         rows = [{"question": r["label"], "answer": r["value"]} for r in ask.get("rows", [])
-                if r.get("kind") != "password" and not answers.private(r["label"])]
+                if answers.keep(r, str(ask.get("role", "")))]
         profile["applications"].insert(0, {
             "company": ask.get("company", ""), "role": ask.get("role", ""), "url": ask.get("url", ""), "found": ask.get("found", ""), "ad": ask.get("ad", ""), "chased": False,
             "date": datetime.date.today().isoformat(), "answers": rows, "letter": ask.get("text", ""), "status": "Sent"})
@@ -313,7 +317,7 @@ class App:
     def delete_everything(self, ask):
         if ask.get("sure") != "delete":
             raise Problem("Nothing was deleted.")
-        if self.window.context is not None:
+        if self.window.still_open():
             raise Problem("Close the form window first, then try again.")
         store.delete_everything()
         return {"profile": store.load()}

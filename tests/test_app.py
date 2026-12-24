@@ -64,6 +64,12 @@ class Importing(unittest.TestCase):
         self.assertEqual(jobs("2019 - 2020\nCook\nRed Pan Cafe\n- Cooked\n2017 - 2018\nDriver\nBlue Van Co\n- Drove\n"), [("Cook", "Red Pan Cafe", 1), ("Driver", "Blue Van Co", 1)])
         self.assertEqual(importer.parse("Warehouse Team Leader\nRobin Hale\n\nSkills\nStock")["contact"]["name"], "Robin Hale")
 
+    def test_company_first_and_bars(self):
+        p = importer.parse("Robin Hale\nrobin@example.com\n\nExperience\nAcme Pty Ltd, Melbourne VIC\nWarehouse Manager Feb 2020 - Present\n- Ran the late sort\nOak Foods Pty Ltd\nPicker 2017 - 2020\n- Picked orders\n")
+        self.assertEqual([(j["title"], j["company"].split(",")[0]) for j in p["jobs"]], [("Warehouse Manager", "Acme Pty Ltd"), ("Picker", "Oak Foods Pty Ltd")])
+        p = importer.parse("Robin Hale\nrobin@example.com\n\nExperience\nWarehouse Manager | Acme | Melbourne | Feb 2020 - Present\n- Ran the late sort\n")
+        self.assertEqual((p["jobs"][0]["title"], p["jobs"][0]["company"]), ("Warehouse Manager", "Acme"))
+
     def test_a_promotion_is_a_new_job(self):
         mine, found = person(), importer.parse(SAMPLE)
         found["jobs"][0]["title"] = "Warehouse Manager"
@@ -184,6 +190,44 @@ class Answering(unittest.TestCase):
         self.assertIsNone(self.says("Do you need sponsorship?", remembered=saved))
         self.assertEqual(self.says("Favourite tool *", remembered=saved), "Tape gun")
         self.assertFalse(answers.can_remember("Have you ever been convicted?"))
+
+    def test_more_private_questions(self):
+        for label in ("Do you identify as transgender?", "Are you a member of the LGBTQ+ community?", "Have you ever pleaded guilty to a felony?", "Do you have any pending charges?", "Have you ever been in prison?",
+                      "Do you need any reasonable adjustments?", "Do you need adjustments for the interview?", "Nationality", "Are you neurodivergent?", "Do you have a pre-existing condition?", "Are you a member of a trade union?",
+                      "What is your political affiliation?", "Are you 18 years or older?", "Are you 18 or over?"):
+            self.assertTrue(answers.private(label), label)
+        for label in ("Preferred shift", "Do you have a forklift licence?", "Which store is closest to you?"):
+            self.assertFalse(answers.private(label), label)
+
+    def test_answers_that_lean_on_another_question_are_never_saved(self):
+        for label in ("Please explain", "If yes, please give details", "If no, why not?", "Details", "Please specify", "Provide further information", "Other"):
+            self.assertFalse(answers.can_remember(label), label)
+        self.assertIsNone(self.says("Please explain", remembered=[{"question": "Please explain", "answer": "I left"}]))
+
+    def test_what_goes_in_the_saved_copy(self):
+        for row in ({"label": "Details", "section": "Criminal history", "kind": "text"}, {"label": "", "kind": "text"}, {"label": "I will work weekends", "kind": "checkbox"}, {"label": "Nationality", "kind": "text"}):
+            self.assertFalse(answers.keep(row, "Storeperson"), row)
+        self.assertTrue(answers.keep({"label": "Preferred shift", "section": "Your work", "kind": "text"}, "Storeperson"))
+        self.assertTrue(answers.keep({"label": "Preferred shift", "section": "Health Services Officer", "kind": "text"}, "Health Services Officer"))
+
+    def test_common_labels(self):
+        p = person()
+        p["contact"].update(phone="+61 400 000 000", city="Ballarat", state="Victoria", postcode="3350", country="Australia", linkedin="linkedin.com/in/x", website="https://x.example")
+        p["common"] = {"notice": "2 weeks", "start": "In two weeks", "heard": "Company website"}
+        p["wants"].update(pay="70000", fill_pay=True)
+        p["jobs"][0]["dates"] = "Feb 2020 - Present"
+        for label, value in (("Location", "Ballarat, Victoria"), ("Current location", "Ballarat, Victoria"), ("City, State", "Ballarat, Victoria"), ("State / Region", "Victoria"), ("Zip/Postal Code", "3350"), ("Country/Region", "Australia"),
+                             ("Primary phone", "+61 400 000 000"), ("Mobile number (including country code)", "+61 400 000 000"), ("LinkedIn profile link", "linkedin.com/in/x"), ("Personal website", "https://x.example"),
+                             ("Notice period (in weeks)", "2"), ("Desired start date", "In two weeks"), ("Expected salary (AUD)", "70000"), ("How did you hear about Little Creek?", "Company website"),
+                             ("Do you have full working rights in Australia?", "Yes"), ("Current company", p["jobs"][0]["company"]), ("Current title", p["jobs"][0]["title"])):
+            self.assertEqual(answers.answer(label, p)["value"], value, label)
+        for label in ("Post", "Notice period (in days)", "Expected salary (USD)", "Address Line 2", "Middle name", "Preferred name", "Preferred location"):
+            self.assertIsNone(answers.answer(label, p)["value"], label)
+        p["work_countries"] = ["United States"]
+        for label in ("Are you authorized to work in the U.S.?", "Are you legally authorized to work in the U.S. for any employer?", "Are you authorized to work in the US?"):
+            self.assertEqual(answers.answer(label, p)["value"], "Yes", label)
+        p["jobs"][0]["dates"] = "2019 - 2020"
+        self.assertIsNone(answers.answer("Current company", p)["value"])
 
     def test_options(self):
         self.assertEqual(answers.pick(["Yes", "No"], "Yes"), "Yes")
@@ -416,7 +460,9 @@ class WholeThing(unittest.TestCase):
         self.assertIn("'=1+1", sheet)
         saved = self.post("backup")["files"][0]
         self.post("restore", {"file": self.post("file", {"name": saved})["file"]})
-        self.app.window.do(lambda: self.app.window.context.close())
+        with self.assertRaises(urllib.error.HTTPError):
+            self.post("delete_everything", {"sure": "delete"})   # the form window is still open
+        self.app.window.do(lambda: [x.close() for x in list(self.app.window.context.pages)])
         self.post("delete_everything", {"sure": "delete"})
         self.assertFalse((store.folder() / "profile.json").exists())
 

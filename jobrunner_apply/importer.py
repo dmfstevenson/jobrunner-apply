@@ -213,7 +213,7 @@ def parse(text):
                 if held and not rest:
                     use = held[-2:] if len(held) == 1 or not job or len(held[-2]) < 60 else held[-1:]
                     title, company = split_role(use[0]) if len(use) == 1 else (use[0], use[1])
-                elif held and not company and not job:
+                elif held and not company and (not job or job["points"] and len(held) == 1 and len(held[0]) < 60 and not held[0].endswith(".")):
                     use = held[-1:]
                     title, company = use[0], title
                 else:
@@ -239,6 +239,7 @@ def parse(text):
         job["points"] += [{"text": x, "ok": False} for x in held]
     for job in out["jobs"]:
         job.pop("open", None)
+        job["company"] = job["company"].split(" | ")[0]   # "Title | Company | Place | Dates"
         if ROLE.search(job["company"]) and not ROLE.search(job["title"]) and job["title"]:
             job["title"], job["company"] = job["company"], job["title"]   # some people put the company first
     out["skills"] = list(dict.fromkeys(out["skills"]))[:60]

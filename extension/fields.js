@@ -13,7 +13,7 @@
     const set = el.closest('fieldset');
     if (!t && set && set.querySelectorAll('input,select,textarea').length === 1) t = text(set.querySelector('legend'));
     if (!t) t = el.getAttribute('placeholder') || el.name || '';
-    if (el.tagName === 'SELECT') for (const o of el.options) if (o.text.length > 3) t = t.replace(o.text, '');
+    if (el.tagName === 'SELECT' && el.closest('label')) for (const o of el.options) if (o.text.length > 3) t = t.replace(o.text, '');
     return t.replace(/\s+/g, ' ').trim().slice(0, 400);
   };
   const question = el => {   // the question above a set of round buttons

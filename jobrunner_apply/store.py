@@ -123,7 +123,7 @@ def delete_everything():
     """Remove only what this program made, never the whole folder a person may have pointed it at."""
     with LOCK:
         base = folder()
-        for name in ("profile.json", "profile.tmp", "profile.bak", "button-key.txt", "running.json"):
+        for name in ("profile.json", "profile.tmp", "profile.bak", "button-key.txt"):   # running.json goes when the app closes
             (base / name).unlink(missing_ok=True)
         for name in ("files", "browser"):
             shutil.rmtree(base / name, ignore_errors=True)
