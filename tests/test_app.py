@@ -1,7 +1,9 @@
 """Run with: python -m unittest discover tests"""
 import base64
 import http.server
+import datetime
 import json
+import time
 import os
 import pathlib
 import re
@@ -288,6 +290,55 @@ class Extras(unittest.TestCase):
                 self.assertIn(english, words, file.name)
 
 
+class Tidying(unittest.TestCase):
+    def setUp(self):
+        self.p = store.blank()
+
+    def send(self, *names, ago=0):
+        for n in names:
+            self.p["applications"].insert(0, {"company": n, "role": "Cook", "date": (datetime.date.today() - datetime.timedelta(days=ago)).isoformat()})
+
+    def due(self, when, waited=0, **more):
+        self.p["tidy"].update(when=when, since=int(time.time()) - waited, **more)
+        return store.tidy(self.p)["due"]
+
+    def test_when(self):
+        for when in (*store.TIDY, "custom"):
+            self.assertFalse(self.due(when, 10**8), "nothing sent, nothing to do")
+        self.send("Corella")
+        self.assertTrue(self.due("each"))
+        self.assertFalse(self.due("three", 10**8))
+        for when, wait in (("hour", 3600), ("day", 86400), ("week", 604800)):
+            self.assertFalse(self.due(when, wait - 60), when)
+            self.assertTrue(self.due(when, wait), when)
+        self.assertFalse(self.due("off", 10**8))
+        self.assertFalse(self.due("custom", 10**8, number=2, unit="jobs"))
+        self.assertTrue(self.due("custom", 7200, number=2, unit="hours"))
+        self.assertFalse(self.due("custom", 86400, number=2, unit="days"))
+        self.send("Galah", "Magpie")
+        self.assertTrue(self.due("three"))
+        self.assertTrue(self.due("custom", 0, number=2, unit="jobs"))
+
+    def test_search_and_done(self):
+        self.send('Corella "Hardware" {in:sent}', ago=3)
+        self.send("Smith & Sons", "Smith & Sons", "")
+        found = store.tidy(self.p)
+        self.assertEqual(found["search"], 'in:inbox newer_than:5d {"Smith & Sons" "Corella Hardware in sent"} {application applying applied candidate}')
+        self.assertTrue(found["gmail"].startswith("https://mail.google.com/mail/#search/in%3Ainbox"))
+        store.tidied(self.p, 3)   # the newest was sent while the person was tidying
+        self.assertEqual([a.get("tidied", False) for a in self.p["applications"]], [False, True, True, True])
+
+    def test_a_job_with_no_company(self):
+        self.send("")
+        self.assertEqual(store.tidy(self.p)["gmail"], "")
+
+    def test_old_backups_still_load(self):
+        old = store.blank()
+        del old["tidy"]
+        old["applications"] = [{"company": "Corella", "role": "Cook", "date": "2026-12-01"}]
+        self.assertEqual(len(store.tidy(store.from_backup(old))["waiting"]), 1)
+
+
 class WholeThing(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -333,6 +384,11 @@ class WholeThing(unittest.TestCase):
         self.assertEqual(self.post("agent_offers")["offers"]["open"], "https://jobs.example.com/1")
         self.assertNotIn("jobs.example.com", str(self.app.sites), "only the person can open a form")
         self.assertIn("Missing: text", call("suggest_letter")[0])
+        listed = json.loads(call("emails_to_tidy")[0])
+        self.assertTrue(listed["due"] and "Never delete" in listed["rules"])
+        self.assertTrue(call("emails_tidied", count=99)[1])
+        self.assertFalse(call("emails_tidied", count=len(listed["jobs"]))[1])
+        self.assertEqual(json.loads(call("emails_to_tidy")[0])["jobs"], [])
         for name in ("save", "submit", "answer", "record"):
             with self.assertRaises(urllib.error.HTTPError):
                 r = urllib.request.Request("http://127.0.0.1:%d/do/agent" % self.app.port, json.dumps({"tool": name}).encode(), {"X-Key": store.key()})
@@ -406,6 +462,14 @@ class WholeThing(unittest.TestCase):
         with self.assertRaises(form.Problem):
             self.app.fill({}, only=self.app.sites)   # an assistant can't fill a site the person hasn't used
 
+    def test_custom_time_is_checked(self):
+        for number, unit in (("0", "days"), ("2.5", "days"), ("101", "jobs"), ("\u0663", "jobs"), ("2", "years"), ("", "hours")):
+            with self.assertRaises(urllib.error.HTTPError):
+                self.post("tidy", {"when": "custom", "number": number, "unit": unit})
+        out = self.post("tidy", {"when": "custom", "number": "4", "unit": "hours"})
+        self.assertEqual(out["tidy"]["how_often"], {"when": "custom", "number": 4, "unit": "hours"})
+        self.assertNotIn("profile", self.post("tidy"), "the check that runs every minute must not replace what's being typed")
+
     def test_other_websites_are_refused(self):
         for bad in ({"token": "wrong"}, {"host": "evil.example"}):
             with self.assertRaises(urllib.error.HTTPError) as e:
@@ -446,6 +510,7 @@ class WholeThing(unittest.TestCase):
             self.assertNotIn(word, kept)
         self.assertIn("forklift", kept)
         self.assertEqual(self.post("applied_before", {"company": "little creek", "role": "Store person"})["before"]["status"], "Sent")
+        self.post("tidy", {"when": "each"})
         self.assistant()
         self.app.window.do(lambda: self.app.window.page.reload())
         with self.assertRaises(urllib.error.HTTPError):

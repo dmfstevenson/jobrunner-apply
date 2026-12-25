@@ -51,7 +51,33 @@ function go(step) {
   put(document.getElementById('steps'), ...STEPS.map(([k, t]) => h('button', { onclick: () => go(k), disabled: !open(k), 'aria-current': k === step ? 'step' : null }, done[k] && k !== step ? h('i', { title: 'Done' }, '\u2713') : null, t)));
   const strip = document.getElementById('sample'); strip.hidden = !p.sample;
   put(strip, "You're trying this out as Robin Hale, a made-up person.", h('button', { className: 'link', onclick: () => go('resume') }, 'Use my own resume'));
+  remind();
   put(main, ...SCREENS[step]().flat(3).filter(Boolean)); window.scrollTo(0, 0); main.focus({ preventScroll: true });
+}
+// ---- putting application emails away. We can't see the inbox: this opens a search in the person's own email.
+const OFTEN = [['each', 'After every job'], ['three', 'After every three jobs'], ['hour', 'Every hour'], ['day', 'Once a day'], ['week', 'Once a week'], ['custom', 'Custom'], ['off', 'Don\u2019t remind me']];
+async function remind() {
+  const strip = document.getElementById('tidy');
+  try { S.tidy = (await ask('tidy')).tidy; } catch { return; }
+  strip.hidden = !S.tidy.due; const n = S.tidy.waiting.length;
+  put(strip, `Time to tidy your inbox. ${n} ${n === 1 ? 'job' : 'jobs'} sent since last time.`, h('button', { className: 'link', onclick: tidyUp }, 'Show me'));
+}
+setInterval(() => S.profile && !document.hidden && remind(), 60000);
+async function tidyUp() {
+  const { tidy: t } = await ask('tidy'), n = t.waiting.length, pick = t.how_often;
+  const set = async () => { try { await ask('tidy', pick); say('Saved.'); remind(); } catch (x) { say(x.message, true); } };
+  const own = h('div', { className: 'row', hidden: pick.when !== 'custom' }, 'Every', h('input', { type: 'text', inputMode: 'numeric', value: String(pick.number), style: 'width:80px', 'aria-label': 'How many', oninput: e => { pick.number = e.target.value; } }),
+    h('select', { style: 'width:120px', 'aria-label': 'Jobs, hours or days', onchange: e => { pick.unit = e.target.value; } }, ['jobs', 'hours', 'days'].map(u => h('option', { value: u, selected: u === pick.unit }, u))), h('button', { className: 'btn', onclick: set }, 'Save'));
+  put(main, h('button', { className: 'link', onclick: () => go(S.step) }, 'Back'), h('h1', {}, 'Tidy your inbox'), h('p', { className: 'lead' }, 'Put the emails about your applications in one place, so the ones that need you stand out.'),
+    h('div', { className: 'sheet' }, h('label', { className: 'f' }, 'How often should we remind you?', h('select', { onchange: e => { pick.when = e.target.value; own.hidden = pick.when !== 'custom'; if (own.hidden) set(); } }, OFTEN.map(([v, words]) => h('option', { value: v, selected: v === pick.when }, words)))), own,
+      h('p', { className: 'small', style: 'margin:12px 0 0' }, 'Reminders show here while the app is open.')),
+    n ? [h('h2', {}, 'Jobs sent since last time'), h('ul', { className: 'list sheet' }, t.waiting.map(x => h('li', {}, [x.role, x.company].filter(Boolean).join(', ') || 'A job with no name', h('span', { className: 'small' }, ` sent ${x.date}`)))),
+      h('h2', {}, 'What to do'), h('ol', {}, ['Open the emails. In Gmail, the button below finds them. In other email, look for the company names above.', 'Leave anything that needs you: interviews, questions, codes and offers.', 'Tick the rest, add a label such as \u201cJob applications\u201d, then archive them. That keeps them, out of your inbox.', 'Come back and press Done.'].map(x => h('li', {}, x))),
+      h('div', { className: 'row' }, t.gmail ? h('a', { className: 'btn main', href: t.gmail, target: '_blank', rel: 'noreferrer' }, 'Find them in Gmail') : null,
+        h('button', { className: 'btn', onclick: busy('Saving\u2026', async () => { await ask('tidy', { done: n }); say('Done. We\u2019ll remind you next time.'); go('jobs'); }) }, 'Done')),
+      h('p', { className: 'small', style: 'margin-top:10px' }, 'We can\u2019t see your email and never ask for your password. The button opens a search with the company names in it, in your own Gmail. It can miss some, or show one that isn\u2019t about a job, so look before you tick.')]
+      : h('p', { style: 'margin-top:18px' }, 'Nothing to tidy right now.'));
+  window.scrollTo(0, 0); main.focus({ preventScroll: true });
 }
 document.getElementById('brand').onclick = () => go(S.profile.confirmed ? 'jobs' : 'resume');
 
@@ -293,7 +319,7 @@ function history() {
       h('h2', {}, 'Worth asking them'), h('ul', {}, ['What does a normal day look like?', 'What would you want done in the first three months?', 'Why is the job open?', 'What happens next, and when?'].map(q => h('li', {}, q)))), h('div', { className: 'row end' }, h('button', { className: 'btn', onclick: () => print() }, 'Print it')));
   return [due.length ? [h('h2', {}, 'Might be worth a follow-up'), h('ul', { className: 'list sheet' }, due.map(([x, row]) => h('li', { className: 'answer' }, h('span', {}, `${[x.role, x.company].filter(Boolean).join(', ')}: sent ${daysSince(x.date)} days ago and no reply marked.`), h('div', { className: 'row' }, h('button', { className: 'btn', onclick: async () => { await navigator.clipboard.writeText(note(x)); say('Copied a short note. Paste it into an email and change what you like.'); } }, 'Copy a short note'), h('button', { className: 'btn', onclick: () => status(row, { chased: true }) }, 'Done')))))] : [],
     h('h2', {}, 'Jobs you\u2019ve applied for'), h('div', { className: 'sheet scroll' }, h('table', {}, h('tr', {}, ['Date', 'Company', 'Job', 'Where it\u2019s up to', ''].map(t => h('th', {}, t))),
-      a.map((x, row) => h('tr', {}, h('td', {}, x.date), h('td', {}, x.company), h('td', {}, x.role), h('td', {}, h('select', { 'aria-label': 'Where it\u2019s up to', onchange: e => status(row, { status: e.target.value }) }, ['Sent', 'Interview', 'Offer', 'Said no', 'I pulled out'].map(s => h('option', { value: s, selected: s === x.status }, s)))), h('td', {}, h('button', { className: 'link', onclick: sheet(x, row) }, 'Get ready to talk to them')))))), tracker(), working(a)];
+      a.map((x, row) => h('tr', {}, h('td', {}, x.date), h('td', {}, x.company), h('td', {}, x.role), h('td', {}, h('select', { 'aria-label': 'Where it\u2019s up to', onchange: e => status(row, { status: e.target.value }) }, ['Sent', 'Interview', 'Offer', 'Said no', 'I pulled out'].map(s => h('option', { value: s, selected: s === x.status }, s)))), h('td', {}, h('button', { className: 'link', onclick: sheet(x, row) }, 'Get ready to talk to them')))))), h('div', { className: 'row', style: 'margin-top:14px' }, h('button', { className: 'btn', onclick: tidyUp }, 'Tidy your inbox')), tracker(), working(a)];
 }
 function settings() {
   let sure = false; const p = S.profile;

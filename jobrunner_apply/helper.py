@@ -38,6 +38,8 @@ TOOLS = [
     tool("suggest_answer", "Offer an answer to one open question. The person sees it in the app and decides.", question=text("The question, exactly as look_at_application gave it"), answer=text("The answer"),
          because=text("Which of the person's facts it comes from")),
     tool("open_form", "Ask the person to open an application form. They see the address in the app and decide.", url=text("Web address of the form")),
+    tool("emails_to_tidy", "List the jobs whose emails may be ready to put away, whether it's time, and the rules for it. For assistants the person has already given their email to."),
+    tool("emails_tidied", "Say you've put those emails away, so the app stops reminding the person.", count=text("How many jobs emails_to_tidy listed")),
     tool("fill_form", "Fill in the page the person has open with what they have already told the app. Their contact details go into that page. Only works on a site they opened. Never presses Submit. Returns which questions are left."),
 ]
 

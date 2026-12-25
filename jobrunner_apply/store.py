@@ -1,5 +1,6 @@
 """Where a person's details are kept: one folder on their own computer, outside this project."""
 import hashlib
+import datetime
 import json
 import os
 import pathlib
@@ -8,6 +9,8 @@ import secrets
 import shutil
 import sys
 import threading
+import time
+import urllib.parse
 
 LOCK = threading.RLock()
 
@@ -34,7 +37,7 @@ def blank():
         "summary": "", "jobs": [], "skills": [], "education": [],
         "common": {}, "work_countries": [], "remembered": [],
         "wants": {"titles": "", "places": "", "remote": "any", "pay": "", "fill_pay": False, "avoid": "", "paper": "A4", "attach": "new"},
-        "applications": [], "sites": {}, "tracker": "", "helper": False, "own_file": "", "draft": {},
+        "applications": [], "sites": {}, "tracker": "", "tidy": {"when": "three", "since": 0, "number": 2, "unit": "days"}, "helper": False, "own_file": "", "draft": {},
     }
 
 
@@ -92,7 +95,7 @@ def from_backup(found):
     want(isinstance(found, dict) and found.get("version") == 1)
     pair = [{"question": "", "answer": ""}]
     lists = {"jobs": [{"title": "", "company": "", "dates": "", "points": [{"text": "", "ok": False}]}], "skills": [""], "education": [""], "work_countries": [""], "remembered": pair,
-             "applications": [{k: "" for k in ("company", "role", "url", "found", "ad", "date", "letter", "status")} | {"chased": False, "answers": pair}]}
+             "applications": [{k: "" for k in ("company", "role", "url", "found", "ad", "date", "letter", "status")} | {"chased": False, "tidied": False, "answers": pair}]}
     data = {k: found.get(k, v) for k, v in start.items()}
     like(data, {**start, **lists})
     want(all(isinstance(v, str) for k in ("contact", "common") for v in data[k].values()) and all(re.fullmatch(r"\d{4}-\d\d-\d\d", a["date"]) for a in data["applications"]))
@@ -134,6 +137,33 @@ def resume_version(profile):
     parts = [profile["contact"], profile["summary"], profile["skills"], profile["education"],
              [[j.get("title"), j.get("company"), j.get("dates"), [p["text"] for p in j.get("points", []) if p.get("ok")]] for j in profile["jobs"]]]
     return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()[:12]
+
+
+TIDY = {"each": (1, 0), "three": (3, 0), "hour": (1, 3600), "day": (1, 86400), "week": (1, 604800), "off": None}   # how many jobs, and how many seconds
+UNITS = {"jobs": 0, "hours": 3600, "days": 86400}
+
+
+def tidy(profile):
+    """Which sent jobs may have emails to put away, and whether it's time. We never look in the inbox: this only writes a search the person can open."""
+    waiting = [a for a in profile["applications"] if not a.get("tidied")]
+    mine, many = profile["tidy"], max(1, profile["tidy"]["number"])
+    plan = TIDY.get(mine["when"], TIDY["three"])
+    if mine["when"] == "custom":
+        plan = (many, 0) if mine["unit"] == "jobs" else (1, many * UNITS.get(mine["unit"], 86400))
+    due = bool(plan and waiting) and len(waiting) >= plan[0] and time.time() - profile["tidy"]["since"] >= plan[1]
+    names = list(dict.fromkeys(n for n in (" ".join(re.sub(r"[^\w&.' -]", " ", a["company"]).split()) for a in waiting) if n))[:20]
+    days = (datetime.date.today() - min((datetime.date.fromisoformat(a["date"]) for a in waiting), default=datetime.date.today())).days + 2
+    search = "in:inbox newer_than:%dd {%s} {application applying applied candidate}" % (days, " ".join('"%s"' % n for n in names)) if names else ""
+    return {"due": due, "how_often": {k: mine[k] for k in ("when", "number", "unit")}, "waiting": [{k: a[k] for k in ("company", "role", "date")} for a in waiting], "search": search,
+            "gmail": "https://mail.google.com/mail/#search/" + urllib.parse.quote(search, safe="") if search else ""}
+
+
+def tidied(profile, count):
+    """Mark the oldest ones as done. A job sent while the person was tidying stays on the list."""
+    waiting = [a for a in profile["applications"] if not a.get("tidied")]
+    for a in waiting[max(0, len(waiting) - count):]:
+        a["tidied"] = True
+    profile["tidy"]["since"] = int(time.time())
 
 
 def shareable(profile):

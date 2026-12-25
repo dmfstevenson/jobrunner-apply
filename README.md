@@ -30,7 +30,7 @@ Want a look before you add anything? Press **Try it with a made-up person**.
 
 ![Checking a resume, with the matching line marked](docs/images/check.png)
 
-After that it keeps a list of where you've applied and gives you a page to read before an interview. When you open the app, it shows jobs you sent ten or more days ago. It also keeps track of which job sites you've told it are up to date.
+After that it keeps a list of where you've applied and gives you a page to read before an interview. When you open the app, it shows jobs you sent ten or more days ago. It can remind you to tidy your inbox too: after every job, every three jobs, every hour, once a day, once a week, or a time you choose. It opens a search for those emails in Gmail, and you put them away. It never sees your email. It also keeps track of which job sites you've told it are up to date.
 
 ## What it won't do
 

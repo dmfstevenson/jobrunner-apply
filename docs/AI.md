@@ -44,6 +44,15 @@ Its suggestions show up at the top of the **Apply** page.
 
 **A model on your own computer** works too, through LM Studio, OpenCode or anything else that can use MCP tools with a local model. Pick a model that's good at using tools. Smaller ones sometimes forget the rules, so read what they write closely.
 
+## Let it tidy your inbox
+
+If your assistant can already use your email, through its own Gmail or Outlook connection, it can put your application emails away for you.
+
+1. In the app, open **Apply**, then **Tidy your inbox**, and pick how often: after every job, every three jobs, every hour, once a day, once a week, or your own choice.
+2. Tell your assistant: "Tidy my application emails when the app says it's time."
+
+It gets the list of jobs from the app and does the rest with its own email connection. We ask it to label and archive only, and to leave interviews, offers, questions and anything it isn't sure about in your inbox. The app can't enforce that, so check what your assistant is allowed to do with your email. It can only check while it's running.
+
 ## What it can and can't see
 
 | It can | It can't |
@@ -51,6 +60,7 @@ Its suggestions show up at the top of the **Apply** page.
 | Read the job ad and the lines you ticked | Get your name, phone, email, address, pay or saved answers from the app. We take your name and contact details out of your work lines too |
 | Suggest a letter or an answer | Put a letter or its own answer in the form without you |
 | Ask you to open a form, and fill it in with what you've already told the app once you have | Press Submit, sign in or tick a box |
+| See the company, job title and date of jobs you've sent and haven't tidied up after, and mark them as tidied | See your email through this app |
 | Read the questions still open on the form | Answer the ones that are yours, like health and work rights |
 
 The app refuses a suggestion if it has a number that isn't in your details. It can't tell whether a number is about the right thing, and it can't catch a false sentence that has no number in it. You have to read it.

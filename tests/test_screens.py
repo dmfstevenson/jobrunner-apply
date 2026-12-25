@@ -40,6 +40,26 @@ class Screens(unittest.TestCase):
                 self.assertGreater(len(words), 100)
                 for odd in ("null", "undefined", "[object", "NaN"):
                     self.assertNotIn(odd, words)
+            app.record({"company": "Little Creek", "role": "Storeperson", "url": "", "rows": []})
+            app.tidy({"when": "each"})
+            page.locator("#steps button").nth(1).click()
+            box = page.locator("main textarea").first
+            box.fill("Half typed")
+            page.evaluate("remind()")
+            page.locator("#tidy button").wait_for()
+            self.assertEqual(box.input_value(), "Half typed")
+            page.locator("#tidy button").click()
+            page.get_by_role("heading", name="Tidy your inbox").wait_for()
+            self.assertIn("mail.google.com/mail/#search/", page.get_by_role("link", name="Find them in Gmail").get_attribute("href"))
+            page.get_by_label("How often should we remind you?").select_option("custom")
+            page.get_by_label("How many").fill("4")
+            page.get_by_label("Jobs, hours or days").select_option("hours")
+            page.get_by_role("button", name="Save", exact=True).click()
+            page.get_by_text("Saved.").wait_for()
+            if os.environ.get("JOBRUNNER_PICTURE"):
+                page.screenshot(path=os.environ["JOBRUNNER_PICTURE"], full_page=True)
+            page.get_by_role("button", name="Done", exact=True).click()
+            page.wait_for_function("document.getElementById('tidy').hidden")
             browser.close()
         self.assertEqual(faults, [])
 
