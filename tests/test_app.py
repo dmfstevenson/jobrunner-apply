@@ -20,6 +20,7 @@ os.environ["JOBRUNNER_DATA"] = HOME.name
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+import find_jobs  # noqa: E402
 from jobrunner_apply import answers, check, form, importer, server, store  # noqa: E402
 
 SAMPLE = (ROOT / "jobrunner_apply/web/sample.txt").read_text(encoding="utf-8")
@@ -337,6 +338,24 @@ class Tidying(unittest.TestCase):
         del old["tidy"]
         old["applications"] = [{"company": "Corella", "role": "Cook", "date": "2026-12-01"}]
         self.assertEqual(len(store.tidy(store.from_backup(old))["waiting"]), 1)
+
+
+class FindingJobs(unittest.TestCase):
+    def test_links(self):
+        for link, want in (("https://boards.greenhouse.io/acme", ("greenhouse", "acme")), ("https://job-boards.greenhouse.io/acme/jobs/12", ("greenhouse", "acme")),
+                           ("https://boards.greenhouse.io/embed/job_app?for=acme&token=12", ("greenhouse", "acme")), ("jobs.ashbyhq.com/acme/1", ("ashby", "acme")),
+                           ("https://jobs.lever.co/acme", ("lever", "acme")), ("https://www.linkedin.com/jobs/1", None), ("https://example.com/?x=jobs.lever.co/acme", None)):
+            self.assertEqual(find_jobs.board(link), want, link)
+
+    def test_whole_words(self):
+        self.assertTrue(find_jobs.fits("AI Engineer", ["ai"]))
+        self.assertFalse(find_jobs.fits("Maintenance Engineer", ["ai"]))
+        self.assertTrue(find_jobs.fits("Anything", []))
+
+    def test_each_board(self):
+        self.assertEqual(find_jobs.jobs("greenhouse", {"jobs": [{"title": "Baker", "location": None, "absolute_url": "u", "updated_at": "2026-12-01T00:00"}]}), [("Baker", "", "u", "2026-12-01")])
+        self.assertEqual(find_jobs.jobs("ashby", {"jobs": [{"title": "Baker", "location": "Leeds", "secondaryLocations": [{"location": "York"}], "jobUrl": "u"}]}), [("Baker", "Leeds, York", "u", "")])
+        self.assertEqual(find_jobs.jobs("lever", [{"text": "Baker", "categories": {"location": "Leeds"}, "hostedUrl": "u"}]), [("Baker", "Leeds", "u", "")])
 
 
 class WholeThing(unittest.TestCase):

@@ -11,6 +11,8 @@ Read this first, whichever assistant you are. It covers two jobs: helping a pers
 5. Ask them why they want the job. Don't make up a reason.
 6. Send your work with `suggest_letter` and `suggest_answer`. They decide in the app.
 
+To look for jobs with them, run `find_jobs.py`. Read each ad before you suggest it, and tell them what doesn't fit.
+
 If you can already use their email and they ask you to keep it tidy, call `emails_to_tidy` after each job and whenever you start. When `due` is true, follow the rules it gives you, then call `emails_tidied`. Label and archive only.
 
 **What you must not do**

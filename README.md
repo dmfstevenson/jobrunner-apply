@@ -32,6 +32,16 @@ Want a look before you add anything? Press **Try it with a made-up person**.
 
 After that it keeps a list of where you've applied and gives you a page to read before an interview. When you open the app, it shows jobs you sent ten or more days ago. It can remind you to tidy your inbox too: after every job, every three jobs, every hour, once a day, once a week, or a time you choose. It opens a search for those emails in Gmail, and you put them away. It never sees your email. It also keeps track of which job sites you've told it are up to date.
 
+## Find jobs on company sites
+
+Some jobs never show up on the big sites. If you're comfortable with a terminal, open one in this folder and ask:
+
+```bash
+python find_jobs.py --job "designer, ux" --place "canada, toronto"
+```
+
+On a Mac or Linux, type `python3` instead of `python`. It reads the public job lists of about 60 companies and prints the ones that match, with links. The starter list is mostly tech companies. To look at others, add links to their Greenhouse, Ashby or Lever job pages at the end. It sends nothing about you.
+
 ## What it won't do
 
 - **Press Submit, Next or Sign in.** There's no code in it that can.
